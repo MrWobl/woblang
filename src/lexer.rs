@@ -20,6 +20,8 @@ pub enum TokenKind {
     Or,
     Break,
     Continue,
+    For,
+    In,
 
     // Operators
     Plus,
@@ -42,6 +44,8 @@ pub enum TokenKind {
     LBrace,
     RBrace,
     Comma,
+    LBracket,
+    RBracket,
 
     // Structure
     Newline,
@@ -149,6 +153,8 @@ impl Lexer {
             '{' => self.make_token(TokenKind::LBrace),
             '}' => self.make_token(TokenKind::RBrace),
             ',' => self.make_token(TokenKind::Comma),
+            '[' => self.make_token(TokenKind::LBracket),
+            ']' => self.make_token(TokenKind::RBracket),
             '!' => {
                 if self.match_char('=') {
                     self.make_token(TokenKind::BangEq)
@@ -211,6 +217,8 @@ impl Lexer {
             "or" => TokenKind::Or,
             "break" => TokenKind::Break,
             "continue" => TokenKind::Continue,
+            "for" => TokenKind::For,
+            "in" => TokenKind::In,
             _ => TokenKind::Ident(text.clone()),
         };
         self.make_token(kind)

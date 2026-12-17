@@ -80,6 +80,9 @@ impl Parser {
         if self.match_kind(&[TokenKindDiscriminant::While]) {
             return self.while_statement();
         }
+        if self.match_kind(&[TokenKindDiscriminant::For]) {
+            return self.for_statement();
+        }
         if self.match_kind(&[TokenKindDiscriminant::Print]) {
             return self.print_statement();
         }
@@ -148,6 +151,21 @@ impl Parser {
         let body = self.block_statement()?;
         Ok(Stmt::While {
             condition,
+            body,
+            line: kw.line,
+            col: kw.col,
+        })
+    }
+
+    fn for_statement(&mut self) -> Result<Stmt, ParseError> {
+        let kw = self.previous().clone();
+        let name_tok = self.consume_ident("Expected loop variable name after 'for'")?;
+        self.consume(TokenKindDiscriminant::In, "Expected 'in' in for loop")?;
+        let iterable = self.expression()?;
+        let body = self.block_statement()?;
+        Ok(Stmt::For {
+            name: name_tok_ident(&name_tok),
+            iterable,
             body,
             line: kw.line,
             col: kw.col,
@@ -223,15 +241,31 @@ impl Parser {
         if self.match_kind(&[TokenKindDiscriminant::Eq]) {
             let eq = self.previous().clone();
             let value = self.assignment()?;
-            if let Expr::Variable { name, .. } = expr {
-                return Ok(Expr::Assign {
-                    name,
-                    value: Box::new(value),
-                    line: eq.line,
-                    col: eq.col,
-                });
+            match expr {
+                Expr::Variable { name, .. } => {
+                    return Ok(Expr::Assign {
+                        name,
+                        value: Box::new(value),
+                        line: eq.line,
+                        col: eq.col,
+                    });
+                }
+                Expr::Index {
+                    object,
+                    index,
+                    line,
+                    col,
+                } => {
+                    return Ok(Expr::IndexAssign {
+                        object,
+                        index,
+                        value: Box::new(value),
+                        line,
+                        col,
+                    });
+                }
+                _ => return Err(self.err("Invalid assignment target", eq.line, eq.col)),
             }
-            return Err(self.err("Invalid assignment target", eq.line, eq.col));
         }
         Ok(expr)
     }
@@ -388,6 +422,16 @@ impl Parser {
         loop {
             if self.match_kind(&[TokenKindDiscriminant::LParen]) {
                 expr = self.finish_call(expr)?;
+            } else if self.match_kind(&[TokenKindDiscriminant::LBracket]) {
+                let index = self.expression()?;
+                let bracket =
+                    self.consume(TokenKindDiscriminant::RBracket, "Expected ']' after index")?;
+                expr = Expr::Index {
+                    object: Box::new(expr),
+                    index: Box::new(index),
+                    line: bracket.line,
+                    col: bracket.col,
+                };
             } else {
                 break;
             }
@@ -473,6 +517,28 @@ impl Parser {
                 )?;
                 Ok(expr)
             }
+            TokenKind::LBracket => {
+                self.advance();
+                let mut elements = Vec::new();
+                if !self.check(TokenKindDiscriminant::RBracket) {
+                    elements.push(self.expression()?);
+                    while self.match_kind(&[TokenKindDiscriminant::Comma]) {
+                        if self.check(TokenKindDiscriminant::RBracket) {
+                            break;
+                        }
+                        elements.push(self.expression()?);
+                    }
+                }
+                self.consume(
+                    TokenKindDiscriminant::RBracket,
+                    "Expected ']' after list literal",
+                )?;
+                Ok(Expr::List {
+                    elements,
+                    line: t.line,
+                    col: t.col,
+                })
+            }
             _ => Err(self.err(
                 &format!("Expected expression, got {:?}", t.kind),
                 t.line,
@@ -494,6 +560,7 @@ impl Parser {
                 | TokenKind::False
                 | TokenKind::Nil
                 | TokenKind::Input
+                | TokenKind::LBracket
         )
     }
 
@@ -604,6 +671,8 @@ enum TokenKindDiscriminant {
     Or,
     Break,
     Continue,
+    For,
+    In,
     Plus,
     Minus,
     Star,
@@ -622,6 +691,8 @@ enum TokenKindDiscriminant {
     LBrace,
     RBrace,
     Comma,
+    LBracket,
+    RBracket,
     Newline,
     Eof,
 }
@@ -645,6 +716,8 @@ fn discriminant_of(kind: &TokenKind) -> TokenKindDiscriminant {
         TokenKind::Or => TokenKindDiscriminant::Or,
         TokenKind::Break => TokenKindDiscriminant::Break,
         TokenKind::Continue => TokenKindDiscriminant::Continue,
+        TokenKind::For => TokenKindDiscriminant::For,
+        TokenKind::In => TokenKindDiscriminant::In,
         TokenKind::Plus => TokenKindDiscriminant::Plus,
         TokenKind::Minus => TokenKindDiscriminant::Minus,
         TokenKind::Star => TokenKindDiscriminant::Star,
@@ -663,6 +736,8 @@ fn discriminant_of(kind: &TokenKind) -> TokenKindDiscriminant {
         TokenKind::LBrace => TokenKindDiscriminant::LBrace,
         TokenKind::RBrace => TokenKindDiscriminant::RBrace,
         TokenKind::Comma => TokenKindDiscriminant::Comma,
+        TokenKind::LBracket => TokenKindDiscriminant::LBracket,
+        TokenKind::RBracket => TokenKindDiscriminant::RBracket,
         TokenKind::Newline => TokenKindDiscriminant::Newline,
         TokenKind::Eof => TokenKindDiscriminant::Eof,
     }

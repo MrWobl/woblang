@@ -43,6 +43,24 @@ pub enum Expr {
         line: usize,
         col: usize,
     },
+    List {
+        elements: Vec<Expr>,
+        line: usize,
+        col: usize,
+    },
+    Index {
+        object: Box<Expr>,
+        index: Box<Expr>,
+        line: usize,
+        col: usize,
+    },
+    IndexAssign {
+        object: Box<Expr>,
+        index: Box<Expr>,
+        value: Box<Expr>,
+        line: usize,
+        col: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -103,6 +121,13 @@ pub enum Stmt {
     },
     While {
         condition: Expr,
+        body: Vec<Stmt>,
+        line: usize,
+        col: usize,
+    },
+    For {
+        name: String,
+        iterable: Expr,
         body: Vec<Stmt>,
         line: usize,
         col: usize,

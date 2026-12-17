@@ -172,6 +172,8 @@ fn token_name(kind: &TokenKind) -> &'static str {
         Or => "OR",
         Break => "BREAK",
         Continue => "CONTINUE",
+        For => "FOR",
+        In => "IN",
         Plus => "PLUS",
         Minus => "MINUS",
         Star => "STAR",
@@ -190,6 +192,8 @@ fn token_name(kind: &TokenKind) -> &'static str {
         LBrace => "LBRACE",
         RBrace => "RBRACE",
         Comma => "COMMA",
+        LBracket => "LBRACKET",
+        RBracket => "RBRACKET",
         Newline => "NEWLINE",
         Eof => "EOF",
     }

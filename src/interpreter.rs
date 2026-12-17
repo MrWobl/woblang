@@ -51,6 +51,7 @@ pub enum Value {
     String(String),
     Bool(bool),
     Nil,
+    List(Rc<RefCell<Vec<Value>>>),
     Function(Function),
     Native(NativeFn),
 }
@@ -83,6 +84,7 @@ impl PartialEq for Value {
             (Value::String(a), Value::String(b)) => a == b,
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Nil, Value::Nil) => true,
+            (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b) || *a.borrow() == *b.borrow(),
             _ => false,
         }
     }
@@ -110,6 +112,10 @@ impl Value {
                 }
             }
             Value::Nil => "nil".to_string(),
+            Value::List(items) => {
+                let parts: Vec<String> = items.borrow().iter().map(|v| v.stringify()).collect();
+                format!("[{}]", parts.join(", "))
+            }
             Value::Function(f) => format!("<fn {}>", f.name),
             Value::Native(n) => format!("<native fn {}>", n.name),
         }
@@ -121,6 +127,7 @@ impl Value {
             Value::Bool(b) => *b,
             Value::Number(n) => *n != 0.0,
             Value::String(s) => !s.is_empty(),
+            Value::List(items) => !items.borrow().is_empty(),
             _ => true,
         }
     }
@@ -231,7 +238,51 @@ impl Interpreter {
                 arity: 1,
                 func: |_i, args, l, c| match &args[0] {
                     Value::String(s) => Ok(Value::Number(s.chars().count() as f64)),
-                    _ => Err(RuntimeError::new("len() expects a string", l, c)),
+                    Value::List(items) => Ok(Value::Number(items.borrow().len() as f64)),
+                    _ => Err(RuntimeError::new("len() expects a string or list", l, c)),
+                },
+            }),
+        );
+        Environment::define(
+            &interp.globals,
+            "push".to_string(),
+            Value::Native(NativeFn {
+                name: "push".to_string(),
+                arity: 2,
+                func: |_i, args, l, c| match &args[0] {
+                    Value::List(items) => {
+                        items.borrow_mut().push(args[1].clone());
+                        Ok(Value::Nil)
+                    }
+                    _ => Err(RuntimeError::new("push() expects (list, value)", l, c)),
+                },
+            }),
+        );
+        Environment::define(
+            &interp.globals,
+            "range".to_string(),
+            Value::Native(NativeFn {
+                name: "range".to_string(),
+                arity: 1,
+                func: |_i, args, l, c| {
+                    let n = match &args[0] {
+                        Value::Number(n) => *n,
+                        _ => return Err(RuntimeError::new("range() expects a number", l, c)),
+                    };
+                    if n < 0.0 || n.fract() != 0.0 {
+                        return Err(RuntimeError::new(
+                            "range() expects a non-negative integer",
+                            l,
+                            c,
+                        ));
+                    }
+                    let mut out = Vec::new();
+                    let mut i = 0.0;
+                    while i < n {
+                        out.push(Value::Number(i));
+                        i += 1.0;
+                    }
+                    Ok(Value::List(Rc::new(RefCell::new(out))))
                 },
             }),
         );
@@ -343,6 +394,37 @@ impl Interpreter {
                         break;
                     }
                     let block_env = Environment::new(Some(self.env.clone()));
+                    match self.execute_block(body, block_env) {
+                        Ok(()) => {}
+                        Err(Signal::Break { .. }) => break,
+                        Err(Signal::Continue { .. }) => continue,
+                        Err(s) => return Err(s),
+                    }
+                }
+                Ok(())
+            }
+            Stmt::For {
+                name,
+                iterable,
+                body,
+                line,
+                col,
+            } => {
+                let iter_val = self.eval_expr(iterable)?;
+                let items = match iter_val {
+                    Value::List(items) => items.borrow().clone(),
+                    Value::String(sv) => sv.chars().map(|c| Value::String(c.to_string())).collect(),
+                    _ => {
+                        return Err(Signal::Error(RuntimeError::new(
+                            "for loop expects a list or string",
+                            *line,
+                            *col,
+                        )));
+                    }
+                };
+                for item in items {
+                    let block_env = Environment::new(Some(self.env.clone()));
+                    Environment::define(&block_env, name.clone(), item);
                     match self.execute_block(body, block_env) {
                         Ok(()) => {}
                         Err(Signal::Break { .. }) => break,
@@ -478,6 +560,76 @@ impl Interpreter {
                 self.eval_binary(*op, l, r, *line, *col)
                     .map_err(Signal::from)
             }
+            Expr::List { elements, .. } => {
+                let mut out = Vec::new();
+                for e in elements {
+                    out.push(self.eval_expr(e)?);
+                }
+                Ok(Value::List(Rc::new(RefCell::new(out))))
+            }
+            Expr::Index {
+                object,
+                index,
+                line,
+                col,
+            } => {
+                let obj = self.eval_expr(object)?;
+                let idx = self.eval_expr(index)?;
+                match (obj, idx) {
+                    (Value::List(items), Value::Number(n)) => {
+                        let i = self.index_from_number(n, items.borrow().len(), *line, *col)?;
+                        Ok(items.borrow()[i].clone())
+                    }
+                    (Value::String(sv), Value::Number(n)) => {
+                        let chars: Vec<char> = sv.chars().collect();
+                        let i = self.index_from_number(n, chars.len(), *line, *col)?;
+                        Ok(Value::String(chars[i].to_string()))
+                    }
+                    (Value::List(_), _) => Err(Signal::Error(RuntimeError::new(
+                        "List index must be a number",
+                        *line,
+                        *col,
+                    ))),
+                    (Value::String(_), _) => Err(Signal::Error(RuntimeError::new(
+                        "String index must be a number",
+                        *line,
+                        *col,
+                    ))),
+                    _ => Err(Signal::Error(RuntimeError::new(
+                        "Only lists and strings support indexing",
+                        *line,
+                        *col,
+                    ))),
+                }
+            }
+            Expr::IndexAssign {
+                object,
+                index,
+                value,
+                line,
+                col,
+            } => {
+                let obj = self.eval_expr(object)?;
+                let idx = self.eval_expr(index)?;
+                let val = self.eval_expr(value)?;
+                match (obj, idx) {
+                    (Value::List(items), Value::Number(n)) => {
+                        let i = self.index_from_number(n, items.borrow().len(), *line, *col)?;
+                        items.borrow_mut()[i] = val.clone();
+                        Ok(val)
+                    }
+                    (Value::List(_), _) => Err(Signal::Error(RuntimeError::new(
+                        "List index must be a number",
+                        *line,
+                        *col,
+                    ))),
+                    _ => Err(Signal::Error(RuntimeError::new(
+                        "Index assignment is supported only for lists",
+                        *line,
+                        *col,
+                    ))),
+                }
+            }
             Expr::Call {
                 callee,
                 args,
@@ -571,6 +723,33 @@ impl Interpreter {
             BinaryOp::Eq => Ok(Value::Bool(l == r)),
             BinaryOp::Ne => Ok(Value::Bool(l != r)),
         }
+    }
+
+    fn index_from_number(
+        &self,
+        n: f64,
+        len: usize,
+        line: usize,
+        col: usize,
+    ) -> Result<usize, Signal> {
+        if n.fract() != 0.0 {
+            return Err(Signal::Error(RuntimeError::new(
+                "Index must be an integer",
+                line,
+                col,
+            )));
+        }
+        let idx_i = n as isize;
+        let len_i = len as isize;
+        let actual = if idx_i < 0 { len_i + idx_i } else { idx_i };
+        if actual < 0 || actual >= len_i {
+            return Err(Signal::Error(RuntimeError::new(
+                format!("Index out of range: {}", idx_i),
+                line,
+                col,
+            )));
+        }
+        Ok(actual as usize)
     }
 
     fn call_value(
