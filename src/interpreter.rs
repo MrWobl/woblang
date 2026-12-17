@@ -4,7 +4,7 @@ use std::fmt;
 use std::io::{self, Write};
 use std::rc::Rc;
 
-use crate::ast::{BinaryOp, Expr, Literal, LogicalOp, Stmt, UnaryOp};
+use crate::ast::{BinaryOp, CastType, Expr, Literal, LogicalOp, Stmt, TemplatePart, UnaryOp};
 
 #[derive(Debug, Clone)]
 pub struct RuntimeError {
@@ -52,6 +52,8 @@ pub enum Value {
     Bool(bool),
     Nil,
     List(Rc<RefCell<Vec<Value>>>),
+    Dict(Rc<RefCell<Vec<(String, Value)>>>),
+    Module(String),
     Function(Function),
     Native(NativeFn),
 }
@@ -64,11 +66,15 @@ pub struct Function {
     pub closure: EnvRef,
 }
 
+type NativeFnImpl =
+    dyn Fn(&mut Interpreter, Vec<Value>, usize, usize) -> Result<Value, RuntimeError>;
+
 #[derive(Clone)]
 pub struct NativeFn {
     pub name: String,
-    pub arity: usize,
-    pub func: fn(&mut Interpreter, Vec<Value>, usize, usize) -> Result<Value, RuntimeError>,
+    /// `None` means variadic.
+    pub arity: Option<usize>,
+    pub func: Rc<NativeFnImpl>,
 }
 
 impl fmt::Debug for NativeFn {
@@ -85,6 +91,8 @@ impl PartialEq for Value {
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Nil, Value::Nil) => true,
             (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b) || *a.borrow() == *b.borrow(),
+            (Value::Dict(a), Value::Dict(b)) => Rc::ptr_eq(a, b) || *a.borrow() == *b.borrow(),
+            (Value::Module(a), Value::Module(b)) => a == b,
             _ => false,
         }
     }
@@ -95,7 +103,6 @@ impl Value {
         match self {
             Value::Number(n) => {
                 if n.fract() == 0.0 {
-                    // avoid "-0"
                     let i = *n as i64;
                     if (i as f64) == *n {
                         return i.to_string();
@@ -104,18 +111,21 @@ impl Value {
                 n.to_string()
             }
             Value::String(s) => s.clone(),
-            Value::Bool(b) => {
-                if *b {
-                    "true".to_string()
-                } else {
-                    "false".to_string()
-                }
-            }
+            Value::Bool(b) => b.to_string(),
             Value::Nil => "nil".to_string(),
             Value::List(items) => {
-                let parts: Vec<String> = items.borrow().iter().map(|v| v.stringify()).collect();
+                let parts: Vec<String> = items.borrow().iter().map(Value::stringify).collect();
                 format!("[{}]", parts.join(", "))
             }
+            Value::Dict(entries) => {
+                let parts: Vec<String> = entries
+                    .borrow()
+                    .iter()
+                    .map(|(k, v)| format!("{}: {}", k, v.stringify()))
+                    .collect();
+                format!("{{ {} }}", parts.join(", "))
+            }
+            Value::Module(name) => format!("<module {}>", name),
             Value::Function(f) => format!("<fn {}>", f.name),
             Value::Native(n) => format!("<native fn {}>", n.name),
         }
@@ -128,6 +138,7 @@ impl Value {
             Value::Number(n) => *n != 0.0,
             Value::String(s) => !s.is_empty(),
             Value::List(items) => !items.borrow().is_empty(),
+            Value::Dict(entries) => !entries.borrow().is_empty(),
             _ => true,
         }
     }
@@ -195,10 +206,7 @@ impl Environment {
             return true;
         }
         let parent = env.borrow().parent.clone();
-        if let Some(p) = parent {
-            return Environment::exists(&p, name);
-        }
-        false
+        parent.is_some_and(|p| Environment::exists(&p, name))
     }
 }
 
@@ -214,104 +222,115 @@ impl Interpreter {
             globals: globals.clone(),
             env: globals.clone(),
         };
-        // builtins
-        Environment::define(
-            &interp.globals,
-            "clock".to_string(),
-            Value::Native(NativeFn {
-                name: "clock".to_string(),
-                arity: 0,
-                func: |_i, _args, _l, _c| {
-                    use std::time::{SystemTime, UNIX_EPOCH};
-                    let now = SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .unwrap_or_default();
-                    Ok(Value::Number(now.as_secs_f64()))
-                },
-            }),
-        );
-        Environment::define(
-            &interp.globals,
-            "len".to_string(),
-            Value::Native(NativeFn {
-                name: "len".to_string(),
-                arity: 1,
-                func: |_i, args, l, c| match &args[0] {
-                    Value::String(s) => Ok(Value::Number(s.chars().count() as f64)),
-                    Value::List(items) => Ok(Value::Number(items.borrow().len() as f64)),
-                    _ => Err(RuntimeError::new("len() expects a string or list", l, c)),
-                },
-            }),
-        );
-        Environment::define(
-            &interp.globals,
-            "push".to_string(),
-            Value::Native(NativeFn {
-                name: "push".to_string(),
-                arity: 2,
-                func: |_i, args, l, c| match &args[0] {
-                    Value::List(items) => {
-                        items.borrow_mut().push(args[1].clone());
-                        Ok(Value::Nil)
+
+        interp.define_native("say", None, |_i, args, _l, _c| {
+            let line = args
+                .iter()
+                .map(Value::stringify)
+                .collect::<Vec<_>>()
+                .join(" ");
+            println!("{}", line);
+            Ok(Value::Nil)
+        });
+
+        interp.define_native("read", None, |_i, args, _l, _c| {
+            if let Some(prompt) = args.first() {
+                print!("{}", prompt.stringify());
+                io::stdout().flush().ok();
+            }
+            let mut buf = String::new();
+            match io::stdin().read_line(&mut buf) {
+                Ok(0) => Ok(Value::Nil),
+                Ok(_) => {
+                    while buf.ends_with('\n') || buf.ends_with('\r') {
+                        buf.pop();
                     }
-                    _ => Err(RuntimeError::new("push() expects (list, value)", l, c)),
-                },
-            }),
-        );
-        Environment::define(
-            &interp.globals,
-            "range".to_string(),
-            Value::Native(NativeFn {
-                name: "range".to_string(),
-                arity: 1,
-                func: |_i, args, l, c| {
-                    let n = match &args[0] {
-                        Value::Number(n) => *n,
-                        _ => return Err(RuntimeError::new("range() expects a number", l, c)),
-                    };
-                    if n < 0.0 || n.fract() != 0.0 {
-                        return Err(RuntimeError::new(
-                            "range() expects a non-negative integer",
-                            l,
-                            c,
-                        ));
-                    }
-                    let mut out = Vec::new();
-                    let mut i = 0.0;
-                    while i < n {
-                        out.push(Value::Number(i));
-                        i += 1.0;
-                    }
-                    Ok(Value::List(Rc::new(RefCell::new(out))))
-                },
-            }),
-        );
-        Environment::define(
-            &interp.globals,
-            "str".to_string(),
-            Value::Native(NativeFn {
-                name: "str".to_string(),
-                arity: 1,
-                func: |_i, args, _l, _c| Ok(Value::String(args[0].stringify())),
-            }),
-        );
-        Environment::define(
-            &interp.globals,
-            "num".to_string(),
-            Value::Native(NativeFn {
-                name: "num".to_string(),
-                arity: 1,
-                func: |_i, args, l, c| match &args[0] {
-                    Value::Number(n) => Ok(Value::Number(*n)),
-                    Value::String(s) => s.trim().parse::<f64>().map(Value::Number).map_err(|_| {
-                        RuntimeError::new(format!("Cannot convert to number: {:?}", s), l, c)
-                    }),
-                    Value::Bool(b) => Ok(Value::Number(if *b { 1.0 } else { 0.0 })),
-                    _ => Err(RuntimeError::new("Cannot convert to number", l, c)),
-                },
-            }),
-        );
+                    Ok(Value::String(buf))
+                }
+                Err(e) => Err(RuntimeError::new(format!("Input error: {}", e), 0, 0)),
+            }
+        });
+
+        interp.define_native("clock", Some(0), |_i, _args, _l, _c| {
+            use std::time::{SystemTime, UNIX_EPOCH};
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default();
+            Ok(Value::Number(now.as_secs_f64()))
+        });
+
+        interp.define_native("len", Some(1), |_i, args, l, c| match &args[0] {
+            Value::String(s) => Ok(Value::Number(s.chars().count() as f64)),
+            Value::List(items) => Ok(Value::Number(items.borrow().len() as f64)),
+            Value::Dict(entries) => Ok(Value::Number(entries.borrow().len() as f64)),
+            _ => Err(RuntimeError::new(
+                "len() expects a string, list or dict",
+                l,
+                c,
+            )),
+        });
+
+        interp.define_native("range", Some(1), |_i, args, l, c| {
+            let n = match &args[0] {
+                Value::Number(n) => *n,
+                _ => return Err(RuntimeError::new("range() expects a number", l, c)),
+            };
+            if n < 0.0 || n.fract() != 0.0 {
+                return Err(RuntimeError::new(
+                    "range() expects a non-negative integer",
+                    l,
+                    c,
+                ));
+            }
+            let mut out = Vec::new();
+            let mut i = 0.0;
+            while i < n {
+                out.push(Value::Number(i));
+                i += 1.0;
+            }
+            Ok(Value::List(Rc::new(RefCell::new(out))))
+        });
+
+        interp.define_native("sort", Some(1), |_i, args, l, c| match &args[0] {
+            Value::List(items) => {
+                let mut values = items.borrow().clone();
+                values.sort_by(value_cmp);
+                Ok(Value::List(Rc::new(RefCell::new(values))))
+            }
+            _ => Err(RuntimeError::new("sort() expects a list", l, c)),
+        });
+
+        interp.define_native("trim", Some(1), |_i, args, l, c| match &args[0] {
+            Value::String(s) => Ok(Value::String(s.trim().to_string())),
+            _ => Err(RuntimeError::new("trim() expects a string", l, c)),
+        });
+
+        interp.define_native("upper", Some(1), |_i, args, l, c| match &args[0] {
+            Value::String(s) => Ok(Value::String(s.to_uppercase())),
+            _ => Err(RuntimeError::new("upper() expects a string", l, c)),
+        });
+
+        interp.define_native("lower", Some(1), |_i, args, l, c| match &args[0] {
+            Value::String(s) => Ok(Value::String(s.to_lowercase())),
+            _ => Err(RuntimeError::new("lower() expects a string", l, c)),
+        });
+
         interp
+    }
+
+    fn define_native<F>(&self, name: &str, arity: Option<usize>, func: F)
+    where
+        F: Fn(&mut Interpreter, Vec<Value>, usize, usize) -> Result<Value, RuntimeError> + 'static,
+    {
+        Environment::define(
+            &self.globals,
+            name.to_string(),
+            Value::Native(NativeFn {
+                name: name.to_string(),
+                arity,
+                func: Rc::new(func),
+            }),
+        );
     }
 
     pub fn interpret(&mut self, statements: &[Stmt]) -> Result<(), RuntimeError> {
@@ -348,7 +367,7 @@ impl Interpreter {
                 self.eval_expr(expr)?;
                 Ok(())
             }
-            Stmt::Print { expr, .. } => {
+            Stmt::Say { expr, .. } => {
                 let v = self.eval_expr(expr)?;
                 println!("{}", v.stringify());
                 Ok(())
@@ -360,15 +379,13 @@ impl Interpreter {
                 col,
             } => {
                 let value = self.eval_expr(initializer)?;
-                // if exists in any scope, assign (simple ergonomics / REPL)
-                if env_contains(&self.env, name) {
+                if Environment::exists(&self.env, name) {
                     Environment::assign(&self.env, name, value, *line, *col)?;
                 } else {
                     Environment::define(&self.env, name.clone(), value);
                 }
                 Ok(())
             }
-
             Stmt::If {
                 condition,
                 then_branch,
@@ -413,10 +430,15 @@ impl Interpreter {
                 let iter_val = self.eval_expr(iterable)?;
                 let items = match iter_val {
                     Value::List(items) => items.borrow().clone(),
+                    Value::Dict(entries) => entries
+                        .borrow()
+                        .iter()
+                        .map(|(k, _)| Value::String(k.clone()))
+                        .collect(),
                     Value::String(sv) => sv.chars().map(|c| Value::String(c.to_string())).collect(),
                     _ => {
                         return Err(Signal::Error(RuntimeError::new(
-                            "for loop expects a list or string",
+                            "for loop expects a list, dict or string",
                             *line,
                             *col,
                         )));
@@ -462,6 +484,36 @@ impl Interpreter {
                 };
                 Err(Signal::Return(v))
             }
+            Stmt::Use {
+                module,
+                selector,
+                line,
+                col,
+            } => {
+                if let Some(func_name) = selector {
+                    let full_name = format!("{}.{}", module, func_name);
+                    let stub_name = full_name.clone();
+                    Environment::define(
+                        &self.env,
+                        func_name.clone(),
+                        Value::Native(NativeFn {
+                            name: full_name,
+                            arity: None,
+                            func: Rc::new(move |_i, _args, l, c| {
+                                Err(RuntimeError::new(
+                                    format!("'{}' is a stub (not implemented in v0.2)", stub_name),
+                                    l,
+                                    c,
+                                ))
+                            }),
+                        }),
+                    );
+                } else {
+                    Environment::define(&self.env, module.clone(), Value::Module(module.clone()));
+                }
+                let _ = (line, col);
+                Ok(())
+            }
         }
     }
 
@@ -470,12 +522,9 @@ impl Interpreter {
         self.env = env;
         let mut result = Ok(());
         for stmt in statements {
-            match self.execute(stmt) {
-                Ok(()) => {}
-                Err(s) => {
-                    result = Err(s);
-                    break;
-                }
+            if let Err(s) = self.execute(stmt) {
+                result = Err(s);
+                break;
             }
         }
         self.env = previous;
@@ -500,13 +549,22 @@ impl Interpreter {
                 col,
             } => {
                 let v = self.eval_expr(value)?;
-                if env_contains(&self.env, name) {
+                if Environment::exists(&self.env, name) {
                     Environment::assign(&self.env, name, v.clone(), *line, *col)?;
                 } else {
-                    // simple behavior: allow assignment as creation
                     Environment::define(&self.env, name.clone(), v.clone());
                 }
                 Ok(v)
+            }
+            Expr::Template { parts, .. } => {
+                let mut out = String::new();
+                for part in parts {
+                    match part {
+                        TemplatePart::Text(s) => out.push_str(s),
+                        TemplatePart::Expr(e) => out.push_str(&self.eval_expr(e)?.stringify()),
+                    }
+                }
+                Ok(Value::String(out))
             }
             Expr::Unary {
                 op,
@@ -560,12 +618,54 @@ impl Interpreter {
                 self.eval_binary(*op, l, r, *line, *col)
                     .map_err(Signal::from)
             }
+            Expr::Cast {
+                object,
+                target,
+                line,
+                col,
+            } => {
+                let v = self.eval_expr(object)?;
+                match target {
+                    CastType::String => Ok(Value::String(v.stringify())),
+                    CastType::Num => match v {
+                        Value::Number(n) => Ok(Value::Number(n)),
+                        Value::String(s) => {
+                            s.trim().parse::<f64>().map(Value::Number).map_err(|_| {
+                                Signal::Error(RuntimeError::new(
+                                    format!("Cannot convert {:?} to num", s),
+                                    *line,
+                                    *col,
+                                ))
+                            })
+                        }
+                        Value::Bool(b) => Ok(Value::Number(if b { 1.0 } else { 0.0 })),
+                        Value::Nil => Ok(Value::Number(0.0)),
+                        _ => Err(Signal::Error(RuntimeError::new(
+                            "Cannot convert this value to num",
+                            *line,
+                            *col,
+                        ))),
+                    },
+                }
+            }
             Expr::List { elements, .. } => {
                 let mut out = Vec::new();
                 for e in elements {
                     out.push(self.eval_expr(e)?);
                 }
                 Ok(Value::List(Rc::new(RefCell::new(out))))
+            }
+            Expr::Dict { entries, .. } => {
+                let mut out: Vec<(String, Value)> = Vec::new();
+                for (key, value_expr) in entries {
+                    let v = self.eval_expr(value_expr)?;
+                    if let Some(slot) = out.iter_mut().find(|(k, _)| k == key) {
+                        slot.1 = v;
+                    } else {
+                        out.push((key.clone(), v));
+                    }
+                }
+                Ok(Value::Dict(Rc::new(RefCell::new(out))))
             }
             Expr::Index {
                 object,
@@ -585,6 +685,14 @@ impl Interpreter {
                         let i = self.index_from_number(n, chars.len(), *line, *col)?;
                         Ok(Value::String(chars[i].to_string()))
                     }
+                    (Value::Dict(entries), Value::String(key)) => dict_get(&entries, &key)
+                        .ok_or_else(|| {
+                            Signal::Error(RuntimeError::new(
+                                format!("No key '{}' in dict", key),
+                                *line,
+                                *col,
+                            ))
+                        }),
                     (Value::List(_), _) => Err(Signal::Error(RuntimeError::new(
                         "List index must be a number",
                         *line,
@@ -595,8 +703,13 @@ impl Interpreter {
                         *line,
                         *col,
                     ))),
+                    (Value::Dict(_), _) => Err(Signal::Error(RuntimeError::new(
+                        "Dict index must be a string",
+                        *line,
+                        *col,
+                    ))),
                     _ => Err(Signal::Error(RuntimeError::new(
-                        "Only lists and strings support indexing",
+                        "Only lists, strings and dicts support indexing",
                         *line,
                         *col,
                     ))),
@@ -618,13 +731,112 @@ impl Interpreter {
                         items.borrow_mut()[i] = val.clone();
                         Ok(val)
                     }
+                    (Value::Dict(entries), Value::String(key)) => {
+                        dict_set(&entries, key, val.clone());
+                        Ok(val)
+                    }
                     (Value::List(_), _) => Err(Signal::Error(RuntimeError::new(
                         "List index must be a number",
                         *line,
                         *col,
                     ))),
+                    (Value::Dict(_), _) => Err(Signal::Error(RuntimeError::new(
+                        "Dict index must be a string",
+                        *line,
+                        *col,
+                    ))),
                     _ => Err(Signal::Error(RuntimeError::new(
-                        "Index assignment is supported only for lists",
+                        "Index assignment is supported only for lists and dicts",
+                        *line,
+                        *col,
+                    ))),
+                }
+            }
+            Expr::Member {
+                object,
+                name,
+                line,
+                col,
+            } => {
+                let obj = self.eval_expr(object)?;
+                match obj {
+                    Value::Dict(entries) => dict_get(&entries, name).ok_or_else(|| {
+                        Signal::Error(RuntimeError::new(
+                            format!("No key '{}' in dict", name),
+                            *line,
+                            *col,
+                        ))
+                    }),
+                    Value::Module(module) => {
+                        let stub_name = format!("{}.{}", module, name);
+                        Ok(Value::Native(NativeFn {
+                            name: stub_name.clone(),
+                            arity: None,
+                            func: Rc::new(move |_i, _args, l, c| {
+                                Err(RuntimeError::new(
+                                    format!("'{}' is a stub (not implemented in v0.2)", stub_name),
+                                    l,
+                                    c,
+                                ))
+                            }),
+                        }))
+                    }
+                    _ => Err(Signal::Error(RuntimeError::new(
+                        "'.' access works only on dicts and imported modules",
+                        *line,
+                        *col,
+                    ))),
+                }
+            }
+            Expr::MemberAssign {
+                object,
+                name,
+                value,
+                line,
+                col,
+            } => {
+                let obj = self.eval_expr(object)?;
+                let val = self.eval_expr(value)?;
+                match obj {
+                    Value::Dict(entries) => {
+                        dict_set(&entries, name.clone(), val.clone());
+                        Ok(val)
+                    }
+                    _ => Err(Signal::Error(RuntimeError::new(
+                        "Member assignment is supported only for dicts",
+                        *line,
+                        *col,
+                    ))),
+                }
+            }
+            Expr::Push {
+                object,
+                value,
+                line,
+                col,
+            } => {
+                let obj = self.eval_expr(object)?;
+                let val = self.eval_expr(value)?;
+                match obj {
+                    Value::List(items) => {
+                        items.borrow_mut().push(val);
+                        Ok(Value::List(items))
+                    }
+                    _ => Err(Signal::Error(RuntimeError::new(
+                        "'<<' expects a list on the left",
+                        *line,
+                        *col,
+                    ))),
+                }
+            }
+            Expr::Pop { object, line, col } => {
+                let obj = self.eval_expr(object)?;
+                match obj {
+                    Value::List(items) => items.borrow_mut().pop().ok_or_else(|| {
+                        Signal::Error(RuntimeError::new("'>>' on an empty list", *line, *col))
+                    }),
+                    _ => Err(Signal::Error(RuntimeError::new(
+                        "'>>' expects a list on the left",
                         *line,
                         *col,
                     ))),
@@ -643,7 +855,7 @@ impl Interpreter {
                 }
                 self.call_value(callee_val, evaled, *line, *col)
             }
-            Expr::Input { prompt, line, col } => {
+            Expr::Read { prompt, line, col } => {
                 if let Some(p) = prompt {
                     let v = self.eval_expr(p)?;
                     print!("{}", v.stringify());
@@ -653,7 +865,6 @@ impl Interpreter {
                 match io::stdin().read_line(&mut buf) {
                     Ok(0) => Ok(Value::Nil),
                     Ok(_) => {
-                        // trim trailing newline(s)
                         while buf.ends_with('\n') || buf.ends_with('\r') {
                             buf.pop();
                         }
@@ -790,12 +1001,14 @@ impl Interpreter {
                 }
             }
             Value::Native(nf) => {
-                if args.len() != nf.arity {
+                if let Some(expected) = nf.arity
+                    && args.len() != expected
+                {
                     return Err(Signal::Error(RuntimeError::new(
                         format!(
                             "Native function '{}' expected {} args but got {}",
                             nf.name,
-                            nf.arity,
+                            expected,
                             args.len()
                         ),
                         line,
@@ -813,8 +1026,30 @@ impl Interpreter {
     }
 }
 
-fn env_contains(env: &EnvRef, name: &str) -> bool {
-    Environment::exists(env, name)
+fn dict_get(entries: &Rc<RefCell<Vec<(String, Value)>>>, key: &str) -> Option<Value> {
+    entries
+        .borrow()
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.clone())
+}
+
+fn dict_set(entries: &Rc<RefCell<Vec<(String, Value)>>>, key: String, value: Value) {
+    let mut entries = entries.borrow_mut();
+    if let Some(slot) = entries.iter_mut().find(|(k, _)| *k == key) {
+        slot.1 = value;
+    } else {
+        entries.push((key, value));
+    }
+}
+
+fn value_cmp(a: &Value, b: &Value) -> std::cmp::Ordering {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => {
+            x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal)
+        }
+        _ => a.stringify().cmp(&b.stringify()),
+    }
 }
 
 fn as_nums(

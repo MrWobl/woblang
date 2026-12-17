@@ -1,11 +1,11 @@
-﻿# Демонстрация базового синтаксиса Woblang
+﻿* Демо Woblang v0.2
 name = "Woblang"
 x = 10
 
 if x > 5 {
-    print name + ": x больше 5"
+    say "{name}: x больше 5"
 } else {
-    print name + ": x маленький"
+    say "{name}: x меньше или равен 5"
 }
 
 i = 0
@@ -14,10 +14,13 @@ while i < 5 {
     sum = sum + i
     i = i + 1
 }
-print "sum(0..4) = " + str(sum)
+say "sum(0..4) = {sum}"
 
-def greet(person) {
-    return "Привет, " + person + "!"
+do greet(person) {
+    return "Привет, {person}!"
 }
 
-print greet("Саша")
+say greet("Саша")
+
+* конвейер
+say "  woblang  " |> trim |> upper

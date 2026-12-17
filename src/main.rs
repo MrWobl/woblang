@@ -55,7 +55,7 @@ fn main() {
 }
 
 fn print_help() {
-    println!("Woblang {} (Rust, v0.1)", env!("CARGO_PKG_VERSION"));
+    println!("Woblang {} (Rust, v0.2)", env!("CARGO_PKG_VERSION"));
     println!();
     println!("Usage:");
     println!("  woblang                 Start REPL");
@@ -161,10 +161,11 @@ fn token_name(kind: &TokenKind) -> &'static str {
         If => "IF",
         Else => "ELSE",
         While => "WHILE",
-        Def => "DEF",
+        Do => "DO",
         Return => "RETURN",
-        Print => "PRINT",
-        Input => "INPUT",
+        Say => "SAY",
+        Read => "READ",
+        Use => "USE",
         True => "TRUE",
         False => "FALSE",
         Nil => "NIL",
@@ -174,6 +175,7 @@ fn token_name(kind: &TokenKind) -> &'static str {
         Continue => "CONTINUE",
         For => "FOR",
         In => "IN",
+        As => "AS",
         Plus => "PLUS",
         Minus => "MINUS",
         Star => "STAR",
@@ -187,6 +189,11 @@ fn token_name(kind: &TokenKind) -> &'static str {
         LtEq => "LT_EQ",
         Gt => "GT",
         GtEq => "GT_EQ",
+        Pipe => "PIPE",
+        LShift => "LSHIFT",
+        RShift => "RSHIFT",
+        Dot => "DOT",
+        Colon => "COLON",
         LParen => "LPAREN",
         RParen => "RPAREN",
         LBrace => "LBRACE",

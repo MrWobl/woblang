@@ -7,7 +7,6 @@ fn woblang_bin() -> PathBuf {
     if let Some(p) = option_env!("CARGO_BIN_EXE_woblang") {
         return PathBuf::from(p);
     }
-    // Fallback for local runs
     let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     p.push("target");
     p.push("debug");
@@ -19,13 +18,6 @@ fn woblang_bin() -> PathBuf {
     p
 }
 
-fn run_file(path: &str) -> std::process::Output {
-    Command::new(woblang_bin())
-        .arg(path)
-        .output()
-        .expect("failed to run woblang binary")
-}
-
 fn run_args(args: &[&str]) -> std::process::Output {
     Command::new(woblang_bin())
         .args(args)
@@ -33,61 +25,59 @@ fn run_args(args: &[&str]) -> std::process::Output {
         .expect("failed to run woblang binary")
 }
 
-fn normalize_newlines(s: &str) -> String {
-    s.replace("\r\n", "\n")
+fn run_file(path: &str) -> std::process::Output {
+    run_args(&[path])
+}
+
+fn run_source(source: &str) -> std::process::Output {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("woblang_v02_{}.wbl", nanos));
+    fs::write(&path, source).expect("write temp script");
+    let out = run_file(path.to_str().unwrap());
+    let _ = fs::remove_file(&path);
+    out
+}
+
+fn stdout(out: &std::process::Output) -> String {
+    String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n")
+}
+
+fn stderr(out: &std::process::Output) -> String {
+    String::from_utf8_lossy(&out.stderr).replace("\r\n", "\n")
+}
+
+fn assert_ok(out: &std::process::Output) {
+    assert!(out.status.success(), "stderr: {}", stderr(out));
 }
 
 #[test]
 fn hello_example_runs() {
     let out = run_file("examples/hello.wbl");
-    assert!(
-        out.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(
-        normalize_newlines(&String::from_utf8_lossy(&out.stdout)),
-        "Hello, Woblang!\n"
-    );
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "Hello, Woblang!\n");
 }
 
 #[test]
 fn math_example_runs() {
     let out = run_file("examples/math.wbl");
-    assert!(
-        out.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(
-        normalize_newlines(&String::from_utf8_lossy(&out.stdout)),
-        "30\n14\n20\n"
-    );
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "30\n14\n20\n");
 }
 
 #[test]
 fn fib_example_runs() {
     let out = run_file("examples/fib.wbl");
-    assert!(
-        out.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(
-        normalize_newlines(&String::from_utf8_lossy(&out.stdout)),
-        "55\n"
-    );
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "55\n");
 }
 
 #[test]
 fn can_run_temp_script_with_while_and_if() {
-    let mut dir = std::env::temp_dir();
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    dir.push(format!("woblang_test_{}.wbl", nanos));
-    let script = r#"
+    let out = run_source(
+        r#"
 x = 0
 i = 0
 while i < 5 {
@@ -95,94 +85,210 @@ while i < 5 {
     i = i + 1
 }
 if x == 10 {
-    print "ok"
+    say "ok"
 } else {
-    print "bad"
+    say "bad"
 }
-"#;
-    fs::write(&dir, script).expect("write temp script");
-    let out = run_file(dir.to_str().unwrap());
-    let _ = fs::remove_file(&dir);
-    assert!(
-        out.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
+"#,
     );
-    assert_eq!(
-        normalize_newlines(&String::from_utf8_lossy(&out.stdout)),
-        "ok\n"
-    );
-}
-
-#[test]
-fn syntax_error_is_reported() {
-    let mut dir = std::env::temp_dir();
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    dir.push(format!("woblang_bad_{}.wbl", nanos));
-    fs::write(&dir, "if 1 {\n").expect("write temp script");
-    let out = run_file(dir.to_str().unwrap());
-    let _ = fs::remove_file(&dir);
-    assert!(!out.status.success());
-    let stderr = normalize_newlines(&String::from_utf8_lossy(&out.stderr));
-    assert!(stderr.contains("Expected"), "stderr was: {}", stderr);
-}
-
-#[test]
-fn tokens_command_works() {
-    let out = run_args(&["--tokens", "examples/math.wbl"]);
-    assert!(
-        out.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let stdout = normalize_newlines(&String::from_utf8_lossy(&out.stdout));
-    assert!(stdout.contains("IDENT"));
-    assert!(stdout.contains("NUMBER"));
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "ok\n");
 }
 
 #[test]
 fn comments_and_break_continue_work() {
-    let mut dir = std::env::temp_dir();
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    dir.push(format!("woblang_bc_{}.wbl", nanos));
-    let script = r#"
-// comment style
-i = 0
+    let out = run_source(
+        r#"
+* комментарий
+i = 0  * комментарий после строки
 while i < 10 {
     i = i + 1
-    if i == 3 { continue } # hash comment
+    if i == 3 { continue }
     if i == 6 { break }
-    print i
+    say i
 }
-"#;
-    fs::write(&dir, script).expect("write temp script");
-    let out = run_file(dir.to_str().unwrap());
-    let _ = fs::remove_file(&dir);
+*
+многострочный
+комментарий
+*
+"#,
+    );
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "1\n2\n4\n5\n");
+}
+
+#[test]
+fn string_interpolation_works() {
+    let out = run_source(
+        r#"
+name = "Мир"
+say "Привет, {name}!"
+say "sum = {1 + 2}"
+say "literal \{name\}"
+"#,
+    );
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "Привет, Мир!\nsum = 3\nliteral {name}\n");
+}
+
+#[test]
+fn dicts_and_dot_access_work() {
+    let out = run_source(
+        r#"
+user = { name: "Саша", age: 15 }
+user.age = 16
+say user.name
+say user.age
+say user["name"]
+"#,
+    );
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "Саша\n16\nСаша\n");
+}
+
+#[test]
+fn pipeline_push_and_pop_work() {
+    let out = run_source(
+        r#"
+nums = [3, 1, 2]
+nums << 4
+n = nums |> sort |> len
+say n
+v = nums >>
+say v
+say nums
+"#,
+    );
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "4\n4\n[3, 1, 2]\n");
+}
+
+#[test]
+fn cast_works() {
+    let out = run_source(
+        r#"
+n = "42" as num
+say n + 1
+s = n as string
+say s
+"#,
+    );
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "43\n42\n");
+}
+
+#[test]
+fn function_declaration_uses_do() {
+    let out = run_source(
+        r#"
+do add(a, b) {
+    return a + b
+}
+say add(2, 3)
+"#,
+    );
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "5\n");
+}
+
+#[test]
+fn use_imports_are_stubs() {
+    let out = run_source(
+        r#"
+use http
+use json >> parse
+say "ok"
+"#,
+    );
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "ok\n");
+
+    let bad = run_source(
+        r#"
+use json >> parse
+x = parse("data")
+"#,
+    );
+    assert!(!bad.status.success());
+    assert!(stderr(&bad).contains("stub"), "stderr: {}", stderr(&bad));
+
+    let bad_module = run_source(
+        r#"
+use http
+x = http.get()
+"#,
+    );
+    assert!(!bad_module.status.success());
     assert!(
-        out.status.success(),
+        stderr(&bad_module).contains("stub"),
         "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
+        stderr(&bad_module)
     );
-    assert_eq!(
-        normalize_newlines(&String::from_utf8_lossy(&out.stdout)),
-        "1\n2\n4\n5\n"
+}
+
+#[test]
+fn old_v01_syntax_is_rejected() {
+    let print_script = run_source("print \"x\"\n");
+    assert!(!print_script.status.success());
+
+    let hash_comment = run_source("# old comment\nsay \"x\"\n");
+    assert!(!hash_comment.status.success());
+    assert!(
+        stderr(&hash_comment).contains("use '*'"),
+        "stderr: {}",
+        stderr(&hash_comment)
     );
+
+    let slash_comment = run_source("// old comment\nsay \"x\"\n");
+    assert!(!slash_comment.status.success());
+
+    for old in [
+        "print(\"x\")\n",
+        "input()\n",
+        "def f() {}\n",
+        "import json\n",
+        "str(1)\n",
+        "num(\"1\")\n",
+        "push([], 1)\n",
+    ] {
+        let out = run_source(old);
+        assert!(!out.status.success(), "accepted old syntax: {}", old);
+    }
+
+    let def_script = run_source("def = 1\nsay def\n");
+    assert_ok(&def_script); // `def` is now just an ordinary identifier
+}
+
+#[test]
+fn syntax_error_is_reported() {
+    let out = run_source("if 1 {\n");
+    assert!(!out.status.success());
+    assert!(
+        stderr(&out).contains("Expected"),
+        "stderr: {}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn tokens_check_and_ast_commands_work() {
+    let out = run_args(&["--tokens", "examples/math.wbl"]);
+    assert_ok(&out);
+    assert!(stdout(&out).contains("IDENT"));
+    assert!(stdout(&out).contains("NUMBER"));
+
+    let out = run_args(&["--check", "examples/math.wbl"]);
+    assert_ok(&out);
+    assert!(stdout(&out).contains("OK"));
+
+    let out = run_args(&["--ast", "examples/math.wbl"]);
+    assert_ok(&out);
+    assert!(stdout(&out).contains("Say"));
 }
 
 #[test]
 fn version_command_works() {
     let out = run_args(&["--version"]);
-    assert!(
-        out.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let stdout = normalize_newlines(&String::from_utf8_lossy(&out.stdout));
-    assert!(stdout.contains("woblang "));
+    assert_ok(&out);
+    assert!(stdout(&out).contains("woblang "));
 }

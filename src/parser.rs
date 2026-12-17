@@ -1,5 +1,5 @@
-use crate::ast::{BinaryOp, Expr, Literal, LogicalOp, Stmt, UnaryOp};
-use crate::lexer::{Token, TokenKind};
+use crate::ast::{BinaryOp, CastType, Expr, Literal, LogicalOp, Stmt, TemplatePart, UnaryOp};
+use crate::lexer::{Lexer, Token, TokenKind};
 
 #[derive(Debug, Clone)]
 pub struct ParseError {
@@ -37,14 +37,17 @@ impl Parser {
     }
 
     fn declaration(&mut self) -> Result<Stmt, ParseError> {
-        if self.match_kind(&[TokenKindDiscriminant::Def]) {
+        if self.match_kind(&[TokenKindDiscriminant::Do]) {
             return self.function_decl();
+        }
+        if self.match_kind(&[TokenKindDiscriminant::Use]) {
+            return self.use_statement();
         }
         self.statement()
     }
 
     fn function_decl(&mut self) -> Result<Stmt, ParseError> {
-        let name_tok = self.consume_ident("Expected function name after 'def'")?;
+        let name_tok = self.consume_ident("Expected function name after 'do'")?;
         let (name, line, col) = (name_tok_ident(&name_tok), name_tok.line, name_tok.col);
         self.consume(
             TokenKindDiscriminant::LParen,
@@ -73,6 +76,25 @@ impl Parser {
         })
     }
 
+    fn use_statement(&mut self) -> Result<Stmt, ParseError> {
+        let kw = self.previous().clone();
+        let module_tok = self.consume_ident("Expected module name after 'use'")?;
+        let module = name_tok_ident(&module_tok);
+        let selector = if self.match_kind(&[TokenKindDiscriminant::RShift]) {
+            let func = self.consume_ident("Expected function name after '>>'")?;
+            Some(name_tok_ident(&func))
+        } else {
+            None
+        };
+        self.consume_statement_end()?;
+        Ok(Stmt::Use {
+            module,
+            selector,
+            line: kw.line,
+            col: kw.col,
+        })
+    }
+
     fn statement(&mut self) -> Result<Stmt, ParseError> {
         if self.match_kind(&[TokenKindDiscriminant::If]) {
             return self.if_statement();
@@ -83,8 +105,8 @@ impl Parser {
         if self.match_kind(&[TokenKindDiscriminant::For]) {
             return self.for_statement();
         }
-        if self.match_kind(&[TokenKindDiscriminant::Print]) {
-            return self.print_statement();
+        if self.match_kind(&[TokenKindDiscriminant::Say]) {
+            return self.say_statement();
         }
         if self.match_kind(&[TokenKindDiscriminant::Return]) {
             return self.return_statement();
@@ -95,11 +117,6 @@ impl Parser {
         if self.match_kind(&[TokenKindDiscriminant::Continue]) {
             return self.continue_statement();
         }
-        if self.match_kind(&[TokenKindDiscriminant::LBrace]) {
-            let t = self.previous().clone();
-            return Err(self.err("Unexpected block", t.line, t.col));
-        }
-
         // Assignment / var decl: IDENT '=' expr
         if self.check(TokenKindDiscriminant::Ident) && self.check_next(TokenKindDiscriminant::Eq) {
             let name_tok = self.advance().clone();
@@ -172,11 +189,11 @@ impl Parser {
         })
     }
 
-    fn print_statement(&mut self) -> Result<Stmt, ParseError> {
+    fn say_statement(&mut self) -> Result<Stmt, ParseError> {
         let kw = self.previous().clone();
         let expr = self.expression()?;
         self.consume_statement_end()?;
-        Ok(Stmt::Print {
+        Ok(Stmt::Say {
             expr,
             line: kw.line,
             col: kw.col,
@@ -237,7 +254,7 @@ impl Parser {
     }
 
     fn assignment(&mut self) -> Result<Expr, ParseError> {
-        let expr = self.or()?;
+        let expr = self.pipeline()?;
         if self.match_kind(&[TokenKindDiscriminant::Eq]) {
             let eq = self.previous().clone();
             let value = self.assignment()?;
@@ -264,10 +281,74 @@ impl Parser {
                         col,
                     });
                 }
+                Expr::Member {
+                    object,
+                    name,
+                    line,
+                    col,
+                } => {
+                    return Ok(Expr::MemberAssign {
+                        object,
+                        name,
+                        value: Box::new(value),
+                        line,
+                        col,
+                    });
+                }
                 _ => return Err(self.err("Invalid assignment target", eq.line, eq.col)),
             }
         }
         Ok(expr)
+    }
+
+    /// Pipeline `|>`, push `<<`, pop `>>`.
+    fn pipeline(&mut self) -> Result<Expr, ParseError> {
+        let mut expr = self.or()?;
+        loop {
+            if self.match_kind(&[TokenKindDiscriminant::Pipe]) {
+                let stage = self.pipeline_stage()?;
+                expr = apply_pipeline_stage(stage, expr);
+            } else if self.match_kind(&[TokenKindDiscriminant::LShift]) {
+                let op = self.previous().clone();
+                let value = self.pipeline()?;
+                expr = Expr::Push {
+                    object: Box::new(expr),
+                    value: Box::new(value),
+                    line: op.line,
+                    col: op.col,
+                };
+            } else if self.match_kind(&[TokenKindDiscriminant::RShift]) {
+                let op = self.previous().clone();
+                expr = Expr::Pop {
+                    object: Box::new(expr),
+                    line: op.line,
+                    col: op.col,
+                };
+            } else {
+                break;
+            }
+        }
+        Ok(expr)
+    }
+
+    fn pipeline_stage(&mut self) -> Result<Expr, ParseError> {
+        if self.match_kind(&[TokenKindDiscriminant::Say]) {
+            let t = self.previous().clone();
+            return Ok(Expr::Variable {
+                name: "say".to_string(),
+                line: t.line,
+                col: t.col,
+            });
+        }
+        if self.match_kind(&[TokenKindDiscriminant::Read]) {
+            let t = self.previous().clone();
+            return Ok(Expr::Variable {
+                name: "read".to_string(),
+                line: t.line,
+                col: t.col,
+            });
+        }
+        self.call()
     }
 
     fn or(&mut self) -> Result<Expr, ParseError> {
@@ -373,14 +454,14 @@ impl Parser {
     }
 
     fn factor(&mut self) -> Result<Expr, ParseError> {
-        let mut expr = self.unary()?;
+        let mut expr = self.cast()?;
         while self.match_kind(&[
             TokenKindDiscriminant::Star,
             TokenKindDiscriminant::Slash,
             TokenKindDiscriminant::Percent,
         ]) {
             let op_tok = self.previous().clone();
-            let right = self.unary()?;
+            let right = self.cast()?;
             let op = match op_tok.kind {
                 TokenKind::Star => BinaryOp::Mul,
                 TokenKind::Slash => BinaryOp::Div,
@@ -393,6 +474,33 @@ impl Parser {
                 right: Box::new(right),
                 line: op_tok.line,
                 col: op_tok.col,
+            };
+        }
+        Ok(expr)
+    }
+
+    /// `x as string`, `x as num`.
+    fn cast(&mut self) -> Result<Expr, ParseError> {
+        let mut expr = self.unary()?;
+        while self.match_kind(&[TokenKindDiscriminant::As]) {
+            let op = self.previous().clone();
+            let name_tok = self.consume_ident("Expected 'string' or 'num' after 'as'")?;
+            let target = match name_tok_ident(&name_tok).as_str() {
+                "string" => CastType::String,
+                "num" => CastType::Num,
+                other => {
+                    return Err(self.err(
+                        &format!("Unknown cast type '{}' (expected 'string' or 'num')", other),
+                        name_tok.line,
+                        name_tok.col,
+                    ));
+                }
+            };
+            expr = Expr::Cast {
+                object: Box::new(expr),
+                target,
+                line: op.line,
+                col: op.col,
             };
         }
         Ok(expr)
@@ -431,6 +539,14 @@ impl Parser {
                     index: Box::new(index),
                     line: bracket.line,
                     col: bracket.col,
+                };
+            } else if self.match_kind(&[TokenKindDiscriminant::Dot]) {
+                let name_tok = self.consume_ident("Expected member name after '.'")?;
+                expr = Expr::Member {
+                    object: Box::new(expr),
+                    name: name_tok_ident(&name_tok),
+                    line: name_tok.line,
+                    col: name_tok.col,
                 };
             } else {
                 break;
@@ -482,9 +598,9 @@ impl Parser {
             TokenKind::String(s) => {
                 let s = s.clone();
                 self.advance();
-                Ok(Expr::Literal(Literal::String(s)))
+                self.string_expr(&s, t.line, t.col)
             }
-            TokenKind::Input => {
+            TokenKind::Read => {
                 self.advance();
                 let mut prompt = None;
                 if self.can_start_expression()
@@ -493,7 +609,7 @@ impl Parser {
                 {
                     prompt = Some(Box::new(self.expression()?));
                 }
-                Ok(Expr::Input {
+                Ok(Expr::Read {
                     prompt,
                     line: t.line,
                     col: t.col,
@@ -539,12 +655,156 @@ impl Parser {
                     col: t.col,
                 })
             }
+            TokenKind::LBrace => self.dict_expr(&t),
             _ => Err(self.err(
                 &format!("Expected expression, got {:?}", t.kind),
                 t.line,
                 t.col,
             )),
         }
+    }
+
+    fn dict_expr(&mut self, token: &Token) -> Result<Expr, ParseError> {
+        self.advance(); // '{'
+        let mut entries = Vec::new();
+        if !self.check(TokenKindDiscriminant::RBrace) {
+            loop {
+                let key_tok = self.peek().clone();
+                let key = match &key_tok.kind {
+                    TokenKind::Ident(_) | TokenKind::String(_) => {
+                        self.advance();
+                        name_tok_ident(&key_tok)
+                    }
+                    _ => {
+                        return Err(self.err(
+                            "Expected dict key (identifier or string)",
+                            key_tok.line,
+                            key_tok.col,
+                        ));
+                    }
+                };
+                self.consume(TokenKindDiscriminant::Colon, "Expected ':' after dict key")?;
+                let value = self.expression()?;
+                entries.push((key, value));
+                if !self.match_kind(&[TokenKindDiscriminant::Comma]) {
+                    break;
+                }
+                if self.check(TokenKindDiscriminant::RBrace) {
+                    break;
+                }
+            }
+        }
+        self.consume(
+            TokenKindDiscriminant::RBrace,
+            "Expected '}' after dict literal",
+        )?;
+        Ok(Expr::Dict {
+            entries,
+            line: token.line,
+            col: token.col,
+        })
+    }
+
+    /// Turns `"text {expr}"` into literal text plus embedded expressions.
+    fn string_expr(&self, content: &str, line: usize, col: usize) -> Result<Expr, ParseError> {
+        let chars: Vec<char> = content.chars().collect();
+        let mut parts = Vec::new();
+        let mut text = String::new();
+        let mut i = 0;
+        while i < chars.len() {
+            let ch = chars[i];
+            if ch == '\\' && i + 1 < chars.len() && (chars[i + 1] == '{' || chars[i + 1] == '}') {
+                text.push(chars[i + 1]);
+                i += 2;
+                continue;
+            }
+            if ch == '{' {
+                if !text.is_empty() {
+                    parts.push(TemplatePart::Text(std::mem::take(&mut text)));
+                }
+                let start = i + 1;
+                let mut depth = 1usize;
+                let mut in_string = false;
+                let mut escaped = false;
+                let mut j = start;
+                while j < chars.len() && depth > 0 {
+                    let c = chars[j];
+                    if in_string {
+                        if escaped {
+                            escaped = false;
+                        } else if c == '\\' {
+                            escaped = true;
+                        } else if c == '"' {
+                            in_string = false;
+                        }
+                    } else {
+                        match c {
+                            '"' => in_string = true,
+                            '{' => depth += 1,
+                            '}' => depth -= 1,
+                            _ => {}
+                        }
+                    }
+                    j += 1;
+                }
+                if depth != 0 {
+                    return Err(self.err("Unterminated '{' in string interpolation", line, col));
+                }
+                let chunk: String = chars[start..j - 1].iter().collect();
+                parts.push(TemplatePart::Expr(
+                    self.parse_embedded_expr(&chunk, line, col)?,
+                ));
+                i = j;
+                continue;
+            }
+            if ch == '}' {
+                return Err(self.err(
+                    "Unexpected '}' in string (use '\\}' for a literal brace)",
+                    line,
+                    col,
+                ));
+            }
+            text.push(ch);
+            i += 1;
+        }
+        if !text.is_empty() {
+            parts.push(TemplatePart::Text(text));
+        }
+
+        if parts.iter().all(|p| matches!(p, TemplatePart::Text(_))) {
+            let joined: String = parts
+                .into_iter()
+                .filter_map(|p| match p {
+                    TemplatePart::Text(s) => Some(s),
+                    TemplatePart::Expr(_) => None,
+                })
+                .collect();
+            return Ok(Expr::Literal(Literal::String(joined)));
+        }
+        Ok(Expr::Template { parts, line, col })
+    }
+
+    fn parse_embedded_expr(
+        &self,
+        chunk: &str,
+        line: usize,
+        col: usize,
+    ) -> Result<Expr, ParseError> {
+        let tokens = Lexer::new(chunk).tokenize().map_err(|e| ParseError {
+            message: e.message,
+            line,
+            col,
+        })?;
+        let mut parser = Parser::new(tokens);
+        let stmts = parser.parse().map_err(|e| ParseError {
+            message: e.message,
+            line,
+            col,
+        })?;
+        if let [Stmt::Expr(expr)] = stmts.as_slice() {
+            return Ok(expr.clone());
+        }
+        Err(self.err("Invalid expression inside {...} in string", line, col))
     }
 
     fn can_start_expression(&self) -> bool {
@@ -559,8 +819,9 @@ impl Parser {
                 | TokenKind::True
                 | TokenKind::False
                 | TokenKind::Nil
-                | TokenKind::Input
+                | TokenKind::Read
                 | TokenKind::LBracket
+                | TokenKind::LBrace
         )
     }
 
@@ -645,9 +906,63 @@ impl Parser {
     }
 }
 
+fn apply_pipeline_stage(stage: Expr, value: Expr) -> Expr {
+    match stage {
+        Expr::Call {
+            callee,
+            mut args,
+            line,
+            col,
+        } => {
+            let mut all = Vec::with_capacity(args.len() + 1);
+            all.push(value);
+            all.append(&mut args);
+            Expr::Call {
+                callee,
+                args: all,
+                line,
+                col,
+            }
+        }
+        other => {
+            let (line, col) = expr_pos(&other);
+            Expr::Call {
+                callee: Box::new(other),
+                args: vec![value],
+                line,
+                col,
+            }
+        }
+    }
+}
+
+fn expr_pos(expr: &Expr) -> (usize, usize) {
+    match expr {
+        Expr::Literal(_) => (0, 0),
+        Expr::Variable { line, col, .. }
+        | Expr::Assign { line, col, .. }
+        | Expr::Template { line, col, .. }
+        | Expr::Unary { line, col, .. }
+        | Expr::Binary { line, col, .. }
+        | Expr::Logical { line, col, .. }
+        | Expr::Cast { line, col, .. }
+        | Expr::Call { line, col, .. }
+        | Expr::Read { line, col, .. }
+        | Expr::List { line, col, .. }
+        | Expr::Dict { line, col, .. }
+        | Expr::Index { line, col, .. }
+        | Expr::IndexAssign { line, col, .. }
+        | Expr::Member { line, col, .. }
+        | Expr::MemberAssign { line, col, .. }
+        | Expr::Push { line, col, .. }
+        | Expr::Pop { line, col, .. } => (*line, *col),
+    }
+}
+
 fn name_tok_ident(token: &Token) -> String {
     match &token.kind {
         TokenKind::Ident(s) => s.clone(),
+        TokenKind::String(s) => s.clone(),
         _ => token.lexeme.clone(),
     }
 }
@@ -660,10 +975,11 @@ enum TokenKindDiscriminant {
     If,
     Else,
     While,
-    Def,
+    Do,
     Return,
-    Print,
-    Input,
+    Say,
+    Read,
+    Use,
     True,
     False,
     Nil,
@@ -673,6 +989,7 @@ enum TokenKindDiscriminant {
     Continue,
     For,
     In,
+    As,
     Plus,
     Minus,
     Star,
@@ -686,6 +1003,11 @@ enum TokenKindDiscriminant {
     LtEq,
     Gt,
     GtEq,
+    Pipe,
+    LShift,
+    RShift,
+    Dot,
+    Colon,
     LParen,
     RParen,
     LBrace,
@@ -705,10 +1027,11 @@ fn discriminant_of(kind: &TokenKind) -> TokenKindDiscriminant {
         TokenKind::If => TokenKindDiscriminant::If,
         TokenKind::Else => TokenKindDiscriminant::Else,
         TokenKind::While => TokenKindDiscriminant::While,
-        TokenKind::Def => TokenKindDiscriminant::Def,
+        TokenKind::Do => TokenKindDiscriminant::Do,
         TokenKind::Return => TokenKindDiscriminant::Return,
-        TokenKind::Print => TokenKindDiscriminant::Print,
-        TokenKind::Input => TokenKindDiscriminant::Input,
+        TokenKind::Say => TokenKindDiscriminant::Say,
+        TokenKind::Read => TokenKindDiscriminant::Read,
+        TokenKind::Use => TokenKindDiscriminant::Use,
         TokenKind::True => TokenKindDiscriminant::True,
         TokenKind::False => TokenKindDiscriminant::False,
         TokenKind::Nil => TokenKindDiscriminant::Nil,
@@ -718,6 +1041,7 @@ fn discriminant_of(kind: &TokenKind) -> TokenKindDiscriminant {
         TokenKind::Continue => TokenKindDiscriminant::Continue,
         TokenKind::For => TokenKindDiscriminant::For,
         TokenKind::In => TokenKindDiscriminant::In,
+        TokenKind::As => TokenKindDiscriminant::As,
         TokenKind::Plus => TokenKindDiscriminant::Plus,
         TokenKind::Minus => TokenKindDiscriminant::Minus,
         TokenKind::Star => TokenKindDiscriminant::Star,
@@ -731,6 +1055,11 @@ fn discriminant_of(kind: &TokenKind) -> TokenKindDiscriminant {
         TokenKind::LtEq => TokenKindDiscriminant::LtEq,
         TokenKind::Gt => TokenKindDiscriminant::Gt,
         TokenKind::GtEq => TokenKindDiscriminant::GtEq,
+        TokenKind::Pipe => TokenKindDiscriminant::Pipe,
+        TokenKind::LShift => TokenKindDiscriminant::LShift,
+        TokenKind::RShift => TokenKindDiscriminant::RShift,
+        TokenKind::Dot => TokenKindDiscriminant::Dot,
+        TokenKind::Colon => TokenKindDiscriminant::Colon,
         TokenKind::LParen => TokenKindDiscriminant::LParen,
         TokenKind::RParen => TokenKindDiscriminant::RParen,
         TokenKind::LBrace => TokenKindDiscriminant::LBrace,

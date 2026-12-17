@@ -1,22 +1,67 @@
-# Woblang Syntax (v0.1)
+# Woblang Syntax (v0.2)
 
-This document describes the currently implemented syntax in the Rust implementation.
+This document describes the syntax implemented by the Rust interpreter in this repository.
+
+> v0.2 is a **full replacement** for v0.1. The old forms (`print`, `input`, `def`,
+> `import`, `push(...)`, `str(...)`, `num(...)`, `#` and `//` comments) are no longer
+> valid syntax.
+
+## Quick example
+
+```wbl
+* comments start with '*'
+
+name = "Саша"
+say "Привет, {name}!"
+
+nums = [3, 1, 2]
+nums << 4
+say nums |> sort |> len
+
+user = { name: name, age: 15 }
+user.age = 16
+say "{user.name}: {user.age}"
+
+last = nums >>
+n = "42" as num
+s = n as string
+
+use http
+use json >> parse
+```
 
 ## Values
 
-- Numbers: `10`, `3.14`
-- Strings: `"hello"`, `"привет"`
-- Booleans: `true`, `false`
-- Nil: `nil`
-- Lists: `[1, 2, 3]`
+| Type | Example | Notes |
+|------|---------|-------|
+| number | `10`, `3.14`, `-2` | double-precision number |
+| string | `"hello"`, `"Привет, {name}"` | double quotes; supports interpolation |
+| bool | `true`, `false` | |
+| nil | `nil` | absence of a value |
+| list | `[1, 2, 3]`, `[]` | ordered, mutable |
+| dict | `{ name: "Саша", age: 15 }`, `{}` | mutable map with string keys |
+| function | `do add(a, b) { ... }` | user-defined or native |
+
+Values are dynamically typed. `say` prints a human-readable representation.
 
 ## Comments
 
 ```wbl
-# This is a comment
-// This is also a comment
-x = 1 // inline comment
+* a line comment
+
+x = 1 * комментарий после строки
+
+*
+a block comment
+opens and closes with a lone '*' line
+*
 ```
+
+- A `*` at the beginning of a line starts a comment.
+- A line containing only `*` opens or closes a block comment.
+- An inline `* текст` after code is treated as a comment when the text contains
+  non-ASCII characters. `a * b` remains multiplication.
+- `#` and `//` are lexer errors: use `*`.
 
 ## Variables
 
@@ -26,55 +71,77 @@ name = "Woblang"
 x = x + 1
 ```
 
+Assignment creates a variable if it does not exist yet, otherwise it updates it.
+
 ## Expressions
 
 - Arithmetic: `+ - * / %`
 - Comparison: `== != < <= > >=`
-- Logic: `and or !`
+- Logic: `and`, `or`, `!`
 - Grouping: `( ... )`
-- String concatenation with `+` (when one side is a string)
-- List/string indexing: `items[0]`, `name[1]`, `items[-1]`
+- String concatenation: `"a" + b` (interpolation is usually clearer)
+- Indexing: `items[0]`, `items[-1]`, `"hi"[1]`, `user["name"]`
+- Member access: `user.name`
 
-## Print
+### String interpolation
 
 ```wbl
-print "Hello"
-print 2 + 3 * 4
+name = "Мир"
+say "Привет, {name}!"
+say "sum = {1 + 2}"
+say "literal \{name\}"
 ```
+
+An expression inside `{ ... }` is evaluated and converted to a string. Use `\{`
+and `\}` for literal braces. A string without interpolations is just a normal
+string literal.
+
+### Casts
+
+```wbl
+n = "42" as num
+s = n as string
+```
+
+- `as string` converts any value to its printable string form.
+- `as num` parses numbers and numeric strings; `true → 1`, `false → 0`, `nil → 0`.
+
+## Input and output
+
+```wbl
+say "Hello"
+say 2 + 3 * 4
+
+name = read "Как тебя зовут? "
+say "Привет, {name}!"
+```
+
+`read` returns a string with the trailing newline removed. At end of input it
+returns `nil`.
 
 ## Conditions
 
 ```wbl
 if x > 5 {
-    print "big"
+    say "big"
 } else {
-    print "small"
+    say "small"
 }
 ```
 
-`else if` is also supported:
+`else if` chains are supported:
 
 ```wbl
 if x == 1 {
-    print 1
+    say 1
 } else if x == 2 {
-    print 2
+    say 2
 } else {
-    print "other"
+    say "other"
 }
 ```
 
-## While loop
-
-```wbl
-i = 0
-while i < 10 {
-    print i
-    i = i + 1
-}
-```
-
-### `break` and `continue`
+## Loops
 
 ```wbl
 i = 0
@@ -82,71 +149,167 @@ while i < 10 {
     i = i + 1
     if i == 3 { continue }
     if i == 6 { break }
-    print i
+    say i
 }
 ```
-
-## For loop
 
 ```wbl
 for n in [1, 2, 3] {
-    print n
+    say n
 }
 
 for ch in "hi" {
-    print ch
+    say ch
+}
+
+user = { a: 1, b: 2 }
+for key in user {
+    say key
 }
 ```
+
+`break` and `continue` work inside `while` and `for`.
 
 ## Functions
 
 ```wbl
-def add(a, b) {
+do add(a, b) {
     return a + b
 }
 
-print add(2, 3)
+say add(2, 3)
 ```
 
-Functions can be recursive:
+Recursion is supported:
 
 ```wbl
-def fib(n) {
+do fib(n) {
     if n < 2 { return n }
     return fib(n - 1) + fib(n - 2)
 }
+
+say fib(10)
 ```
+
+Functions capture the environment where they were declared.
 
 ## Lists
 
 ```wbl
 nums = [1, 2, 3]
-push(nums, 4)
-print nums[0]
+nums << 4          * append
+say nums           * [1, 2, 3, 4]
+
+say nums[0]        * 1
+say nums[-1]       * 4
+
 nums[1] = 99
-print len(nums)
+say nums           * [1, 99, 3, 4]
+
+last = nums >>     * pop: last == 4
+say nums           * [1, 99, 3]
 ```
 
-## Input
+- `list << value` appends a value and evaluates to the list.
+- `list >>` removes and returns the last element; it is an error on an empty list.
+- Negative indices count from the end.
+
+## Dicts
 
 ```wbl
-name = input "Как тебя зовут? "
-print "Привет, " + name
+user = { name: "Саша", age: 15 }
+
+say user.name
+say user["name"]
+
+user.age = 16
+user["city"] = "Москва"
+
+say user
+say len(user)
 ```
+
+- Keys are identifiers or strings before `:`.
+- `.key` and `["key"]` both read and write values.
+- Iterating a dict yields its keys.
+- `{}` is an empty dict. In interpolated strings, write `\{` / `\}` for literal braces.
+
+## Pipeline
+
+The `|>` operator passes the value on the left as the **first argument** to the
+function or call on the right.
+
+```wbl
+nums = [3, 1, 2]
+say nums |> sort |> len          * 3
+
+"  hi  " |> trim |> upper |> say * HI
+
+do double(x) { return x * 2 }
+say 21 |> double                 * 42
+```
+
+A stage may be a function name, a call with extra arguments, `say`, or `read`.
+
+## `use` (v0.2 stubs)
+
+```wbl
+use http
+use json >> parse
+```
+
+`use module` defines a module binding. `use module >> name` defines a function
+binding. These are **stubs**: the bindings exist, but calling them fails with a
+message such as `'json.parse' is a stub (not implemented in v0.2)`. There is no
+real standard library yet.
 
 ## Built-in functions
 
-- `clock()` — current Unix time (seconds)
-- `len(x)` — string/list length
-- `str(value)` — convert to string
-- `num(value)` — convert to number
-- `push(list, value)` — append to list
-- `range(n)` — `[0, 1, ..., n-1]`
+| Function | Description |
+|----------|-------------|
+| `say(value)` | print a value and a newline (also available as a pipeline stage) |
+| `read(prompt?)` | read a line from stdin |
+| `clock()` | current Unix time in seconds |
+| `len(x)` | length of a string, list or dict |
+| `range(n)` | list `[0, 1, ..., n-1]` |
+| `sort(list)` | new sorted copy of a list |
+| `trim(str)` | new string with leading/trailing whitespace removed |
+| `upper(str)` / `lower(str)` | case-converted copy of a string |
 
-## Notes / limitations (v0.1)
+Removed v0.1 builtins: `str(x)` → `x as string`, `num(x)` → `x as num`,
+`push(list, value)` → `list << value`.
 
-- No dict/map/object literals yet
-- No imports/modules yet
-- No static type system yet
-- REPL prints expression values automatically
-- Bytecode VM (`--vm`, `--disasm`) is experimental and currently supports a subset (no user-defined functions/calls/lists/for/input yet)
+## Errors
+
+Errors include a line and column:
+
+```text
+examples/bad.wbl: [line 3, col 9] Undefined variable 'x'
+```
+
+Lexer errors are raised for `#`, `//`, unexpected characters and unterminated
+strings. Parser errors use messages such as `Expected ')' after arguments`.
+Runtime errors include division by zero, type errors, index out of range and
+calls to unimplemented `use` stubs.
+
+## CLI
+
+```bash
+woblang <file.wbl>       # run a file
+woblang --check <file>   # parse only
+woblang --ast <file>     # print the AST
+woblang --tokens <file>  # print tokens
+woblang --version
+woblang --help
+```
+
+Running `woblang` without arguments starts the REPL. It supports multi-line
+blocks and prints the value of a single expression statement.
+
+## Not in v0.2
+
+- soft errors (`?`, `?=`) — planned for v0.3
+- ESP32/hardware natives — planned for v0.4
+- AI/LLM natives — planned for v0.5
+- real modules, standard library, `try`/`catch` — planned for v1.0
+- bytecode VM flags (`--vm`, `--disasm`), static typing

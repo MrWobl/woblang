@@ -1,0 +1,30 @@
+* Woblang v0.2 feature tour
+
+name = "Саша"
+say "Привет, {name}!"
+say "Возраст: {15 + 1}"
+
+nums = [3, 1, 2]
+nums << 4
+say nums
+last = nums >>
+say "last = {last}"
+say nums
+
+result = nums |> sort |> len
+say "sorted len = {result}"
+
+"  hi  " |> trim |> upper |> say
+
+user = { name: name, age: 15 }
+user.age = 16
+say user
+say user.name
+say "age = {user.age}"
+
+n = "42" as num
+s = n as string
+say s + 1
+
+use json >> parse
+use http

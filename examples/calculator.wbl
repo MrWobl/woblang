@@ -1,10 +1,11 @@
-﻿# Простой "калькулятор"
+﻿* Калькулятор
 a = 12
 b = 8
 
-print "a = " + str(a)
-print "b = " + str(b)
-print "sum = " + str(a + b)
-print "diff = " + str(a - b)
-print "mul = " + str(a * b)
-print "div = " + str(a / b)
+say "a = {a}"
+say "b = {b}"
+say "sum = {a + b}"
+say "diff = {a - b}"
+say "mul = {a * b}"
+say "div = {a / b}"
+say "a as string = {a as string}"

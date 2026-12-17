@@ -1,99 +1,105 @@
 # Woblang
 
-**Woblang** — быстрый язык программирования с простым синтаксисом и владением памятью.
+**Woblang** — небольшой язык программирования с простым синтаксисом. Основная реализация — на **Rust**; Python-прототип остаётся только как референс в `bootstrap/python/`.
 
-> Цель проекта: сделать язык, на котором легко писать скрипты, удобно учиться и приятно строить реальные инструменты — от маленьких утилит до производительных нативных программ.
+> Текущая версия: **v0.2**. Это полная замена синтаксиса v0.1.
 
-## Идеи языка
-
-- Простой и читаемый синтаксис
-- Быстрый старт: интерпретатор + REPL
-- Путь к производительности: байткод → C-транспиляция → LLVM
-- Владение памятью и низкоуровневый контроль (в будущих версиях)
-- Удобный тулинг: пакетный менеджер, LSP, форматтер, тесты
-
-## Пример (цель синтаксиса v0.1)
+## Пример (v0.2)
 
 ```wbl
-# Переменные
-x = 10
+* комментарии начинаются со '*'
+
 name = "Саша"
+say "Привет, {name}!"
 
-# Условия
-if x > 5 {
-    print "большой"
-} else {
-    print "маленький"
-}
+nums = [3, 1, 2]
+nums << 4
+say nums |> sort |> len
 
-# Циклы
-i = 0
-while i < 10 {
-    print i
-    i = i + 1
-}
+user = { name: name, age: 15 }
+user.age = 16
+say "{user.name}: {user.age}"
 
-# Функции
-def fib(n) {
+do fib(n) {
     if n < 2 { return n }
     return fib(n - 1) + fib(n - 2)
 }
 
-print fib(10)
+say fib(10)
+
+use json >> parse
 ```
+
+## Что изменилось в v0.2
+
+| v0.1 (удалено) | v0.2 |
+|----------------|------|
+| `print x` | `say x` |
+| `input "prompt"` | `read "prompt"` |
+| `def f() { ... }` | `do f() { ... }` |
+| `import json` | `use json` |
+| `from json import parse` | `use json >> parse` |
+| `push(nums, 3)` | `nums << 3` |
+| `val = nums[-1]; pop(nums)` | `val = nums >>` |
+| `str(x)` | `x as string` |
+| `num(x)` | `x as num` |
+| `# comment`, `// comment` | `* comment` |
+| `"Hello, " + name` | `"Hello, {name}"` |
+
+`print`, `input`, `def`, `import`, `#` и `//` больше не являются допустимым синтаксисом: лексер или парсер возвращает ошибку.
 
 ## Статус
 
-🚧 **Фаза 1 (v0.1) в процессе** — основной runtime пишется на **Rust**.
+🚧 **Фаза 2 (v0.2)** — основной runtime пишется на **Rust**.
 
-Уже работает:
-- Лексер (токенизация)
-- Парсер (AST)
-- Интерпретатор (выполнение AST)
-- REPL (многострочный ввод по `{ ... }`)
-- Запуск `.wbl` файлов из CLI
-- Конструкции: числа/строки/bool/nil, `if/else`, `while`, `for`, `break/continue`, `def/return`, `print`, `input`
-- Функции и рекурсия
-- Списки `[1, 2, 3]`, индексация строк/списков, присваивание по индексу
-- Встроенные функции: `clock`, `len`, `str`, `num`, `push`, `range`
+Работает:
+
+- лексер, парсер и AST-интерпретатор
+- REPL с многострочным вводом блоков `{ ... }`
+- запуск `.wbl` файлов из CLI, режимы `--check`, `--ast`, `--tokens`
+- числа, строки, bool, nil, списки и словари
+- интерполяция строк `"..., {expr}"`
+- `say` / `read`, `do` / `return`, `if` / `else`, `while`, `for`, `break`, `continue`
+- операторы `<<` (добавление в список), `>>` (извлечение из списка), `|>` (конвейер)
+- `as string` / `as num`
+- доступ к полям словаря `.key` и `["key"]`
+- `use http`, `use json >> parse` как заглушки (привязки создаются, вызов — ошибка)
 
 Python-прототип сохранён в `bootstrap/python/` как референс для переноса логики.
 
 ## Документация
 
 - [Документация языка (RU)](docs/LANGUAGE.md)
-- [Краткая спецификация синтаксиса](docs/SYNTAX.md)
+- [Краткая спецификация синтаксиса (EN)](docs/SYNTAX.md)
 
 ## План разработки
 
 | Фаза | Версия | Цель |
 |------|--------|------|
-| 0 | — | Подготовка окружения и репозитория |
-| 1 | v0.1 | Интерпретатор, REPL, базовый синтаксис |
-| 2 | v0.3 | Байткод-VM и ускорение |
-| 3 | v0.5 | Транспиляция в C и нативные бинарники |
-| 4 | v0.7 | Стандартная библиотека |
-| 5 | v1.0 | Менеджер пакетов |
-| 6 | v1.5 | FFI (вызов C-библиотек) |
-| 7 | v2.0 | LLVM/Cranelift backend |
-| 8 | v2.5 | Тулинг (LSP, formatter, debugger) |
+| 1 | v0.1 | Historical baseline (fully replaced by v0.2) |
+| 2 | v0.2 | Current syntax: `say/read/do/use`, pipelines, dicts, casts, `*`-comments |
+| 3 | v0.3 | Мягкие ошибки `?` и `?=` |
+| 4 | v0.4 | Аппаратные возможности ESP32 |
+| 5 | v0.5 | AI/LLM-нативные функции |
+| 6 | v1.0 | Модули, стандартная библиотека, `try`/`catch` |
+| — | later | Байткод/C/LLVM-бэкенды и тулинг (LSP, formatter, debugger) |
 
-## Запуск (Rust, основной)
+## Запуск (Rust, основной вариант)
 
 ```bash
-# Запустить файл
+# запустить файл
 cargo run -- examples/hello.wbl
 
-# Запустить REPL
+# запустить REPL
 cargo run
 
-# Проверить синтаксис без запуска
+# проверить синтаксис без запуска
 cargo run -- --check examples/hello.wbl
 
-# Показать AST (отладка парсера)
+# показать AST (отладка парсера)
 cargo run -- --ast examples/math.wbl
 
-# Показать токены (отладка лексера)
+# показать токены (отладка лексера)
 cargo run -- --tokens examples/math.wbl
 ```
 
@@ -103,6 +109,15 @@ cargo run -- --tokens examples/math.wbl
 cargo run -- examples/math.wbl
 cargo run -- examples/fib.wbl
 cargo run -- examples/fizzbuzz.wbl
+cargo run -- examples/v02_features.wbl
+```
+
+Проверки:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
 ## Bootstrap-прототип (Python, reference)
@@ -112,7 +127,7 @@ python bootstrap/python/woblang.py
 python bootstrap/python/woblang.py examples/hello.wbl
 ```
 
-Этот прототип использовался для быстрого старта и как референс при переносе на Rust.
+Этот прототип использовался для быстрого старта и как референс при переносе на Rust. Он не является основной реализацией и может отставать от v0.2.
 
 ## Структура проекта
 
@@ -121,13 +136,14 @@ python bootstrap/python/woblang.py examples/hello.wbl
 ├── examples/              # Примеры программ на Woblang (.wbl)
 ├── src/                   # Основная реализация на Rust
 │   ├── main.rs            # CLI + REPL
-│   ├── lexer.rs           # Лексер
-│   ├── parser.rs          # Парсер
-│   ├── ast.rs             # AST-узлы
-│   └── interpreter.rs     # Интерпретатор
+│   ├── lexer.rs           # Лексер v0.2
+│   ├── parser.rs          # Парсер v0.2
+│   ├── ast.rs             # AST-узлы v0.2
+│   └── interpreter.rs     # Интерпретатор v0.2
 ├── tests/                 # Интеграционные тесты (CLI smoke)
 ├── bootstrap/
 │   └── python/            # Python bootstrap-прототип (reference)
+├── docs/                  # Документация языка
 ├── Cargo.toml
 └── README.md
 ```

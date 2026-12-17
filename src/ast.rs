@@ -12,6 +12,12 @@ pub enum Expr {
         line: usize,
         col: usize,
     },
+    /// Interpolated string: "Hello, {name}".
+    Template {
+        parts: Vec<TemplatePart>,
+        line: usize,
+        col: usize,
+    },
     Unary {
         op: UnaryOp,
         right: Box<Expr>,
@@ -32,19 +38,32 @@ pub enum Expr {
         line: usize,
         col: usize,
     },
+    /// `value as string` / `value as num`.
+    Cast {
+        object: Box<Expr>,
+        target: CastType,
+        line: usize,
+        col: usize,
+    },
     Call {
         callee: Box<Expr>,
         args: Vec<Expr>,
         line: usize,
         col: usize,
     },
-    Input {
+    /// `read "prompt"`.
+    Read {
         prompt: Option<Box<Expr>>,
         line: usize,
         col: usize,
     },
     List {
         elements: Vec<Expr>,
+        line: usize,
+        col: usize,
+    },
+    Dict {
+        entries: Vec<(String, Expr)>,
         line: usize,
         col: usize,
     },
@@ -61,6 +80,46 @@ pub enum Expr {
         line: usize,
         col: usize,
     },
+    /// `user.name`
+    Member {
+        object: Box<Expr>,
+        name: String,
+        line: usize,
+        col: usize,
+    },
+    /// `user.age = 16`
+    MemberAssign {
+        object: Box<Expr>,
+        name: String,
+        value: Box<Expr>,
+        line: usize,
+        col: usize,
+    },
+    /// `nums << 3`
+    Push {
+        object: Box<Expr>,
+        value: Box<Expr>,
+        line: usize,
+        col: usize,
+    },
+    /// `nums >>`
+    Pop {
+        object: Box<Expr>,
+        line: usize,
+        col: usize,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TemplatePart {
+    Text(String),
+    Expr(Expr),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CastType {
+    String,
+    Num,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,7 +160,7 @@ pub enum LogicalOp {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
     Expr(Expr),
-    Print {
+    Say {
         expr: Expr,
         line: usize,
         col: usize,
@@ -149,6 +208,13 @@ pub enum Stmt {
         col: usize,
     },
     Continue {
+        line: usize,
+        col: usize,
+    },
+    /// `use http` or `use json >> parse` (v0.2 stubs).
+    Use {
+        module: String,
+        selector: Option<String>,
         line: usize,
         col: usize,
     },

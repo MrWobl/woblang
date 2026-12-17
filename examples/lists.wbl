@@ -1,15 +1,18 @@
 ﻿nums = [1, 2, 3]
-push(nums, 4)
-print nums
-print nums[0]
-print nums[-1]
+nums << 4
+say nums
+say nums[0]
+say nums[-1]
 nums[1] = 99
-print nums
+say nums
 
 for n in nums {
-    print n
+    say n
 }
 
-print len(nums)
-print len("hello")
-print "hi"[1]
+say len(nums)
+say len("hello")
+say "hi"[1]
+
+last = nums >>
+say "last = {last}"

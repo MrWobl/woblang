@@ -5,14 +5,15 @@ pub enum TokenKind {
     String(String),
     Ident(String),
 
-    // Keywords
+    // Keywords (v0.2)
     If,
     Else,
     While,
-    Def,
+    Do,
     Return,
-    Print,
-    Input,
+    Say,
+    Read,
+    Use,
     True,
     False,
     Nil,
@@ -22,6 +23,7 @@ pub enum TokenKind {
     Continue,
     For,
     In,
+    As,
 
     // Operators
     Plus,
@@ -37,6 +39,11 @@ pub enum TokenKind {
     LtEq,
     Gt,
     GtEq,
+    Pipe,   // |>
+    LShift, // <<
+    RShift, // >>
+    Dot,
+    Colon,
 
     // Punctuation
     LParen,
@@ -92,6 +99,7 @@ pub struct Lexer {
     current: usize,
     line: usize,
     col: usize,
+    at_line_start: bool,
 }
 
 impl Lexer {
@@ -104,6 +112,7 @@ impl Lexer {
             current: 0,
             line: 1,
             col: 1,
+            at_line_start: true,
         }
     }
 
@@ -120,27 +129,40 @@ impl Lexer {
     }
 
     fn scan_token(&mut self) -> Result<Option<Token>, LexError> {
+        let line_start = self.at_line_start;
+        let tok_line = self.line;
+        let tok_col = self.col;
         let c = self.advance();
+
         let tok = match c {
             ' ' | '\t' | '\r' => return Ok(None),
             '\n' => {
-                let t = self.make_token(TokenKind::Newline);
-                self.line += 1;
-                self.col = 1;
-                return Ok(Some(t));
+                return Ok(Some(Token::new(
+                    TokenKind::Newline,
+                    tok_line,
+                    tok_col,
+                    "\n",
+                )));
+            }
+            '*' if line_start => return Ok(self.block_or_line_comment()),
+            '*' if self.is_inline_comment_start() => {
+                self.skip_to_line_end();
+                return Ok(None);
             }
             '#' => {
-                while !self.is_at_end() && self.peek() != '\n' {
-                    self.advance();
-                }
-                return Ok(None);
+                return Err(LexError {
+                    message: "v0.2: '#' is not a comment; use '*'".to_string(),
+                    line: tok_line,
+                    col: tok_col,
+                });
             }
             '/' => {
                 if self.match_char('/') {
-                    while !self.is_at_end() && self.peek() != '\n' {
-                        self.advance();
-                    }
-                    return Ok(None);
+                    return Err(LexError {
+                        message: "v0.2: '//' is not a comment; use '*'".to_string(),
+                        line: tok_line,
+                        col: tok_col,
+                    });
                 }
                 self.make_token(TokenKind::Slash)
             }
@@ -155,6 +177,8 @@ impl Lexer {
             ',' => self.make_token(TokenKind::Comma),
             '[' => self.make_token(TokenKind::LBracket),
             ']' => self.make_token(TokenKind::RBracket),
+            '.' => self.make_token(TokenKind::Dot),
+            ':' => self.make_token(TokenKind::Colon),
             '!' => {
                 if self.match_char('=') {
                     self.make_token(TokenKind::BangEq)
@@ -170,17 +194,32 @@ impl Lexer {
                 }
             }
             '<' => {
-                if self.match_char('=') {
+                if self.match_char('<') {
+                    self.make_token(TokenKind::LShift)
+                } else if self.match_char('=') {
                     self.make_token(TokenKind::LtEq)
                 } else {
                     self.make_token(TokenKind::Lt)
                 }
             }
             '>' => {
-                if self.match_char('=') {
+                if self.match_char('>') {
+                    self.make_token(TokenKind::RShift)
+                } else if self.match_char('=') {
                     self.make_token(TokenKind::GtEq)
                 } else {
                     self.make_token(TokenKind::Gt)
+                }
+            }
+            '|' => {
+                if self.match_char('>') {
+                    self.make_token(TokenKind::Pipe)
+                } else {
+                    return Err(LexError {
+                        message: "Expected '|>' (pipeline operator)".to_string(),
+                        line: tok_line,
+                        col: tok_col,
+                    });
                 }
             }
             '"' => return self.string().map(Some),
@@ -189,12 +228,85 @@ impl Lexer {
             _ => {
                 return Err(LexError {
                     message: format!("Unexpected character: {:?}", c),
-                    line: self.line,
-                    col: self.col.saturating_sub(1),
+                    line: tok_line,
+                    col: tok_col,
                 });
             }
         };
         Ok(Some(tok))
+    }
+
+    /// `*` at line start: a single-line comment, or a block comment when the
+    /// `*` is alone on its line. A block ends at the next lone `*` line.
+    fn block_or_line_comment(&mut self) -> Option<Token> {
+        let mut j = self.current;
+        while j < self.chars.len() && self.chars[j] != '\n' && self.chars[j].is_whitespace() {
+            j += 1;
+        }
+        let lone_star = j >= self.chars.len() || self.chars[j] == '\n';
+
+        if !lone_star {
+            self.skip_to_line_end();
+            return None;
+        }
+
+        // Consume the opening line (including its newline).
+        self.skip_to_line_end();
+        if !self.is_at_end() {
+            self.advance(); // '\n'
+        }
+
+        loop {
+            if self.is_at_end() {
+                break;
+            }
+            while !self.is_at_end() && matches!(self.peek(), ' ' | '\t' | '\r') {
+                self.advance();
+            }
+            if self.is_at_end() {
+                break;
+            }
+            if self.peek() == '*' {
+                self.advance();
+                let mut k = self.current;
+                while k < self.chars.len() && self.chars[k] != '\n' && self.chars[k].is_whitespace()
+                {
+                    k += 1;
+                }
+                if k >= self.chars.len() || self.chars[k] == '\n' {
+                    self.skip_to_line_end();
+                    if !self.is_at_end() {
+                        self.advance();
+                    }
+                    break;
+                }
+            }
+            self.skip_to_line_end();
+            if !self.is_at_end() {
+                self.advance();
+            }
+        }
+        None
+    }
+
+    fn skip_to_line_end(&mut self) {
+        while !self.is_at_end() && self.peek() != '\n' {
+            self.advance();
+        }
+    }
+
+    /// Inline `* text` is treated as a comment when the text after `* ` looks
+    /// like prose (contains non-ASCII characters). `a * b` stays multiplication.
+    fn is_inline_comment_start(&self) -> bool {
+        if self.current >= self.chars.len() {
+            return false;
+        }
+        if !self.chars[self.current].is_whitespace() {
+            return false;
+        }
+        let rest: String = self.chars[self.current..].iter().collect();
+        let end = rest.find('\n').unwrap_or(rest.len());
+        !rest[..end].is_ascii()
     }
 
     fn identifier(&mut self) -> Token {
@@ -206,10 +318,11 @@ impl Lexer {
             "if" => TokenKind::If,
             "else" => TokenKind::Else,
             "while" => TokenKind::While,
-            "def" => TokenKind::Def,
+            "do" => TokenKind::Do,
             "return" => TokenKind::Return,
-            "print" => TokenKind::Print,
-            "input" => TokenKind::Input,
+            "say" => TokenKind::Say,
+            "read" => TokenKind::Read,
+            "use" => TokenKind::Use,
             "true" => TokenKind::True,
             "false" => TokenKind::False,
             "nil" => TokenKind::Nil,
@@ -219,6 +332,7 @@ impl Lexer {
             "continue" => TokenKind::Continue,
             "for" => TokenKind::For,
             "in" => TokenKind::In,
+            "as" => TokenKind::As,
             _ => TokenKind::Ident(text.clone()),
         };
         self.make_token(kind)
@@ -250,8 +364,6 @@ impl Lexer {
         while !self.is_at_end() && self.peek() != '"' {
             let ch = self.advance();
             if ch == '\n' {
-                self.line += 1;
-                self.col = 1;
                 value.push(ch);
                 continue;
             }
@@ -260,15 +372,19 @@ impl Lexer {
                     break;
                 }
                 let esc = self.advance();
-                let mapped = match esc {
-                    'n' => '\n',
-                    't' => '\t',
-                    'r' => '\r',
-                    '"' => '"',
-                    '\\' => '\\',
-                    other => other,
-                };
-                value.push(mapped);
+                match esc {
+                    'n' => value.push('\n'),
+                    't' => value.push('\t'),
+                    'r' => value.push('\r'),
+                    '"' => value.push('"'),
+                    '\\' => value.push('\\'),
+                    // Keep escaped braces for the parser's template handling.
+                    '{' | '}' => {
+                        value.push('\\');
+                        value.push(esc);
+                    }
+                    other => value.push(other),
+                }
             } else {
                 value.push(ch);
             }
@@ -302,7 +418,16 @@ impl Lexer {
     fn advance(&mut self) -> char {
         let ch = self.chars[self.current];
         self.current += 1;
-        self.col += 1;
+        if ch == '\n' {
+            self.line += 1;
+            self.col = 1;
+            self.at_line_start = true;
+        } else {
+            self.col += 1;
+            if !ch.is_whitespace() {
+                self.at_line_start = false;
+            }
+        }
         ch
     }
 
@@ -310,8 +435,7 @@ impl Lexer {
         if self.is_at_end() || self.chars[self.current] != expected {
             return false;
         }
-        self.current += 1;
-        self.col += 1;
+        self.advance();
         true
     }
 
@@ -333,9 +457,9 @@ impl Lexer {
 }
 
 fn is_ident_start(c: char) -> bool {
-    c.is_ascii_alphabetic() || c == '_'
+    c.is_alphabetic() || c == '_'
 }
 
 fn is_ident_continue(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
+    c.is_alphanumeric() || c == '_'
 }
