@@ -28,6 +28,24 @@ fn main() {
                 process::exit(code);
             }
         }
+        "--check" => {
+            if args.len() < 3 {
+                eprintln!("Usage: woblang --check <file.wbl>");
+                process::exit(2);
+            }
+            if let Err(code) = check_file(&args[2]) {
+                process::exit(code);
+            }
+        }
+        "--ast" => {
+            if args.len() < 3 {
+                eprintln!("Usage: woblang --ast <file.wbl>");
+                process::exit(2);
+            }
+            if let Err(code) = dump_ast_file(&args[2]) {
+                process::exit(code);
+            }
+        }
         path => {
             if let Err(code) = run_file(path) {
                 process::exit(code);
@@ -42,6 +60,8 @@ fn print_help() {
     println!("Usage:");
     println!("  woblang                 Start REPL");
     println!("  woblang <file.wbl>      Run a Woblang file");
+    println!("  woblang --check <file>  Parse/check a file without running it");
+    println!("  woblang --ast <file>    Print AST for a file");
     println!("  woblang --tokens <file> Print tokens for a file");
     println!("  woblang --version       Show version");
     println!("  woblang --help          Show this help");
@@ -93,6 +113,42 @@ fn run_tokens_file(path: &str) -> Result<(), i32> {
             t.lexeme
         );
     }
+    Ok(())
+}
+
+fn check_file(path: &str) -> Result<(), i32> {
+    let source = fs::read_to_string(path).map_err(|e| {
+        eprintln!("Failed to read {}: {}", path, e);
+        1
+    })?;
+    let tokens = Lexer::new(&source).tokenize().map_err(|e| {
+        eprintln!("{}: {}", path, e);
+        1
+    })?;
+    let mut parser = Parser::new(tokens);
+    parser.parse().map_err(|e| {
+        eprintln!("{}: {}", path, e);
+        1
+    })?;
+    println!("OK: {}", path);
+    Ok(())
+}
+
+fn dump_ast_file(path: &str) -> Result<(), i32> {
+    let source = fs::read_to_string(path).map_err(|e| {
+        eprintln!("Failed to read {}: {}", path, e);
+        1
+    })?;
+    let tokens = Lexer::new(&source).tokenize().map_err(|e| {
+        eprintln!("{}: {}", path, e);
+        1
+    })?;
+    let mut parser = Parser::new(tokens);
+    let program = parser.parse().map_err(|e| {
+        eprintln!("{}: {}", path, e);
+        1
+    })?;
+    println!("{:#?}", program);
     Ok(())
 }
 

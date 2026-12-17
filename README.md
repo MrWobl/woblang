@@ -79,6 +79,12 @@ cargo run -- examples/hello.wbl
 # Запустить REPL
 cargo run
 
+# Проверить синтаксис без запуска
+cargo run -- --check examples/hello.wbl
+
+# Показать AST (отладка парсера)
+cargo run -- --ast examples/math.wbl
+
 # Показать токены (отладка лексера)
 cargo run -- --tokens examples/math.wbl
 ```
