@@ -1,6 +1,6 @@
 # Woblang Syntax (v0.1)
 
-This document describes the currently implemented syntax in the Rust interpreter (`v0.1`).
+This document describes the currently implemented syntax in the Rust implementation.
 
 ## Values
 
@@ -8,6 +8,7 @@ This document describes the currently implemented syntax in the Rust interpreter
 - Strings: `"hello"`, `"привет"`
 - Booleans: `true`, `false`
 - Nil: `nil`
+- Lists: `[1, 2, 3]`
 
 ## Comments
 
@@ -32,6 +33,7 @@ x = x + 1
 - Logic: `and or !`
 - Grouping: `( ... )`
 - String concatenation with `+` (when one side is a string)
+- List/string indexing: `items[0]`, `name[1]`, `items[-1]`
 
 ## Print
 
@@ -84,6 +86,18 @@ while i < 10 {
 }
 ```
 
+## For loop
+
+```wbl
+for n in [1, 2, 3] {
+    print n
+}
+
+for ch in "hi" {
+    print ch
+}
+```
+
 ## Functions
 
 ```wbl
@@ -103,6 +117,16 @@ def fib(n) {
 }
 ```
 
+## Lists
+
+```wbl
+nums = [1, 2, 3]
+push(nums, 4)
+print nums[0]
+nums[1] = 99
+print len(nums)
+```
+
 ## Input
 
 ```wbl
@@ -113,14 +137,16 @@ print "Привет, " + name
 ## Built-in functions
 
 - `clock()` — current Unix time (seconds)
-- `len("abc")` — string length
+- `len(x)` — string/list length
 - `str(value)` — convert to string
-- `num("123")` — convert to number
+- `num(value)` — convert to number
+- `push(list, value)` — append to list
+- `range(n)` — `[0, 1, ..., n-1]`
 
 ## Notes / limitations (v0.1)
 
-- No arrays/lists/dicts yet (planned for later phases)
+- No dict/map/object literals yet
 - No imports/modules yet
-- No `for` loop yet (use `while`)
 - No static type system yet
 - REPL prints expression values automatically
+- Bytecode VM (`--vm`, `--disasm`) is experimental and currently supports a subset (no user-defined functions/calls/lists/for/input yet)
