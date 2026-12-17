@@ -1,0 +1,3 @@
+﻿// line comment test
+x = 1 // inline comment
+print x

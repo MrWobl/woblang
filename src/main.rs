@@ -1,0 +1,220 @@
+use std::env;
+use std::fs;
+use std::io::{self, Write};
+use std::process;
+
+use woblang::ast;
+use woblang::interpreter::{self, Interpreter};
+use woblang::lexer::{Lexer, TokenKind};
+use woblang::parser::Parser;
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+
+    if args.len() == 1 {
+        run_repl();
+        return;
+    }
+
+    match args[1].as_str() {
+        "--help" | "-h" => print_help(),
+        "--version" | "-v" => println!("woblang {}", env!("CARGO_PKG_VERSION")),
+        "--tokens" | "--lex" => {
+            if args.len() < 3 {
+                eprintln!("Usage: woblang --tokens <file.wbl>");
+                process::exit(2);
+            }
+            if let Err(code) = run_tokens_file(&args[2]) {
+                process::exit(code);
+            }
+        }
+        path => {
+            if let Err(code) = run_file(path) {
+                process::exit(code);
+            }
+        }
+    }
+}
+
+fn print_help() {
+    println!("Woblang {} (Rust, v0.1)", env!("CARGO_PKG_VERSION"));
+    println!();
+    println!("Usage:");
+    println!("  woblang                 Start REPL");
+    println!("  woblang <file.wbl>      Run a Woblang file");
+    println!("  woblang --tokens <file> Print tokens for a file");
+    println!("  woblang --version       Show version");
+    println!("  woblang --help          Show this help");
+    println!();
+    println!("Bootstrap prototype (Python reference): bootstrap/python/woblang.py");
+}
+
+fn run_file(path: &str) -> Result<(), i32> {
+    let source = fs::read_to_string(path).map_err(|e| {
+        eprintln!("Failed to read {}: {}", path, e);
+        1
+    })?;
+
+    let tokens = Lexer::new(&source).tokenize().map_err(|e| {
+        eprintln!("{}: {}", path, e);
+        1
+    })?;
+
+    let mut parser = Parser::new(tokens);
+    let program = parser.parse().map_err(|e| {
+        eprintln!("{}: {}", path, e);
+        1
+    })?;
+
+    let mut interp = Interpreter::new();
+    interp.interpret(&program).map_err(|e| {
+        eprintln!("{}: {}", path, e);
+        1
+    })?;
+
+    Ok(())
+}
+
+fn run_tokens_file(path: &str) -> Result<(), i32> {
+    let source = fs::read_to_string(path).map_err(|e| {
+        eprintln!("Failed to read {}: {}", path, e);
+        1
+    })?;
+    let tokens = Lexer::new(&source).tokenize().map_err(|e| {
+        eprintln!("{}: {}", path, e);
+        1
+    })?;
+    for t in tokens {
+        println!(
+            "{:>3}:{:<3} {:<12} {:?}",
+            t.line,
+            t.col,
+            token_name(&t.kind),
+            t.lexeme
+        );
+    }
+    Ok(())
+}
+
+fn token_name(kind: &TokenKind) -> &'static str {
+    use TokenKind::*;
+    match kind {
+        Number(_) => "NUMBER",
+        String(_) => "STRING",
+        Ident(_) => "IDENT",
+        If => "IF",
+        Else => "ELSE",
+        While => "WHILE",
+        Def => "DEF",
+        Return => "RETURN",
+        Print => "PRINT",
+        Input => "INPUT",
+        True => "TRUE",
+        False => "FALSE",
+        Nil => "NIL",
+        And => "AND",
+        Or => "OR",
+        Plus => "PLUS",
+        Minus => "MINUS",
+        Star => "STAR",
+        Slash => "SLASH",
+        Percent => "PERCENT",
+        Bang => "BANG",
+        Eq => "EQ",
+        EqEq => "EQ_EQ",
+        BangEq => "BANG_EQ",
+        Lt => "LT",
+        LtEq => "LT_EQ",
+        Gt => "GT",
+        GtEq => "GT_EQ",
+        LParen => "LPAREN",
+        RParen => "RPAREN",
+        LBrace => "LBRACE",
+        RBrace => "RBRACE",
+        Comma => "COMMA",
+        Newline => "NEWLINE",
+        Eof => "EOF",
+    }
+}
+
+fn run_repl() {
+    println!("Woblang {} (Rust REPL)", env!("CARGO_PKG_VERSION"));
+    println!("Type 'exit' or Ctrl+C to quit.");
+    let stdin = io::stdin();
+    let mut interp = Interpreter::new();
+    let mut buffer: Vec<String> = Vec::new();
+    let mut open_braces: i32 = 0;
+
+    loop {
+        let prompt = if buffer.is_empty() { "wbl> " } else { "... " };
+        print!("{}", prompt);
+        if io::stdout().flush().is_err() {
+            return;
+        }
+
+        let mut line = String::new();
+        match stdin.read_line(&mut line) {
+            Ok(0) => {
+                println!();
+                break;
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
+
+        if buffer.is_empty() {
+            let trimmed = line.trim();
+            if trimmed == "exit" || trimmed == "quit" {
+                break;
+            }
+            if trimmed.is_empty() {
+                continue;
+            }
+        }
+
+        open_braces += line.chars().filter(|c| *c == '{').count() as i32;
+        open_braces -= line.chars().filter(|c| *c == '}').count() as i32;
+        buffer.push(line);
+
+        if open_braces > 0 {
+            continue;
+        }
+
+        let source = buffer.join("");
+        buffer.clear();
+        open_braces = 0;
+
+        if source.trim().is_empty() {
+            continue;
+        }
+
+        match Lexer::new(&source).tokenize() {
+            Ok(tokens) => {
+                let mut parser = Parser::new(tokens);
+                match parser.parse() {
+                    Ok(program) => {
+                        // REPL convenience: print value of single expression statement
+                        if program.len() == 1
+                            && let ast::Stmt::Expr(expr) = &program[0]
+                        {
+                            match interp.eval_expr_public(expr) {
+                                Ok(v) => {
+                                    if !matches!(v, interpreter::Value::Nil) {
+                                        println!("{}", v.stringify());
+                                    }
+                                }
+                                Err(e) => eprintln!("{}", e),
+                            }
+                            continue;
+                        }
+                        if let Err(e) = interp.interpret(&program) {
+                            eprintln!("{}", e);
+                        }
+                    }
+                    Err(e) => eprintln!("{}", e),
+                }
+            }
+            Err(e) => eprintln!("{}", e),
+        }
+    }
+}

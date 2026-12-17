@@ -1,0 +1,9 @@
+x = 10
+
+def add_to_x(y) {
+    return x + y
+}
+
+print add_to_x(5)
+x = 20
+print add_to_x(5)

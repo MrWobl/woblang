@@ -1,0 +1,3 @@
+# Hello Woblang
+name = "Woblang"
+print "Hello, " + name + "!"

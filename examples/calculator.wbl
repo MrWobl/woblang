@@ -1,0 +1,10 @@
+﻿# Простой "калькулятор"
+a = 12
+b = 8
+
+print "a = " + str(a)
+print "b = " + str(b)
+print "sum = " + str(a + b)
+print "diff = " + str(a - b)
+print "mul = " + str(a * b)
+print "div = " + str(a / b)
