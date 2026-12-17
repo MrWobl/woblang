@@ -142,3 +142,47 @@ fn tokens_command_works() {
     assert!(stdout.contains("IDENT"));
     assert!(stdout.contains("NUMBER"));
 }
+
+#[test]
+fn comments_and_break_continue_work() {
+    let mut dir = std::env::temp_dir();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    dir.push(format!("woblang_bc_{}.wbl", nanos));
+    let script = r#"
+// comment style
+i = 0
+while i < 10 {
+    i = i + 1
+    if i == 3 { continue } # hash comment
+    if i == 6 { break }
+    print i
+}
+"#;
+    fs::write(&dir, script).expect("write temp script");
+    let out = run_file(dir.to_str().unwrap());
+    let _ = fs::remove_file(&dir);
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        normalize_newlines(&String::from_utf8_lossy(&out.stdout)),
+        "1\n2\n4\n5\n"
+    );
+}
+
+#[test]
+fn version_command_works() {
+    let out = run_args(&["--version"]);
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = normalize_newlines(&String::from_utf8_lossy(&out.stdout));
+    assert!(stdout.contains("woblang "));
+}

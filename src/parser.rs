@@ -86,6 +86,12 @@ impl Parser {
         if self.match_kind(&[TokenKindDiscriminant::Return]) {
             return self.return_statement();
         }
+        if self.match_kind(&[TokenKindDiscriminant::Break]) {
+            return self.break_statement();
+        }
+        if self.match_kind(&[TokenKindDiscriminant::Continue]) {
+            return self.continue_statement();
+        }
         if self.match_kind(&[TokenKindDiscriminant::LBrace]) {
             let t = self.previous().clone();
             return Err(self.err("Unexpected block", t.line, t.col));
@@ -172,6 +178,24 @@ impl Parser {
         self.consume_statement_end()?;
         Ok(Stmt::Return {
             value,
+            line: kw.line,
+            col: kw.col,
+        })
+    }
+
+    fn break_statement(&mut self) -> Result<Stmt, ParseError> {
+        let kw = self.previous().clone();
+        self.consume_statement_end()?;
+        Ok(Stmt::Break {
+            line: kw.line,
+            col: kw.col,
+        })
+    }
+
+    fn continue_statement(&mut self) -> Result<Stmt, ParseError> {
+        let kw = self.previous().clone();
+        self.consume_statement_end()?;
+        Ok(Stmt::Continue {
             line: kw.line,
             col: kw.col,
         })
@@ -578,6 +602,8 @@ enum TokenKindDiscriminant {
     Nil,
     And,
     Or,
+    Break,
+    Continue,
     Plus,
     Minus,
     Star,
@@ -617,6 +643,8 @@ fn discriminant_of(kind: &TokenKind) -> TokenKindDiscriminant {
         TokenKind::Nil => TokenKindDiscriminant::Nil,
         TokenKind::And => TokenKindDiscriminant::And,
         TokenKind::Or => TokenKindDiscriminant::Or,
+        TokenKind::Break => TokenKindDiscriminant::Break,
+        TokenKind::Continue => TokenKindDiscriminant::Continue,
         TokenKind::Plus => TokenKindDiscriminant::Plus,
         TokenKind::Minus => TokenKindDiscriminant::Minus,
         TokenKind::Star => TokenKindDiscriminant::Star,

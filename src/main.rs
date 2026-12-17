@@ -114,6 +114,8 @@ fn token_name(kind: &TokenKind) -> &'static str {
         Nil => "NIL",
         And => "AND",
         Or => "OR",
+        Break => "BREAK",
+        Continue => "CONTINUE",
         Plus => "PLUS",
         Minus => "MINUS",
         Star => "STAR",

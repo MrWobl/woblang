@@ -119,4 +119,12 @@ pub enum Stmt {
         line: usize,
         col: usize,
     },
+    Break {
+        line: usize,
+        col: usize,
+    },
+    Continue {
+        line: usize,
+        col: usize,
+    },
 }

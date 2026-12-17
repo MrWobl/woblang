@@ -18,6 +18,8 @@ pub enum TokenKind {
     Nil,
     And,
     Or,
+    Break,
+    Continue,
 
     // Operators
     Plus,
@@ -207,6 +209,8 @@ impl Lexer {
             "nil" => TokenKind::Nil,
             "and" => TokenKind::And,
             "or" => TokenKind::Or,
+            "break" => TokenKind::Break,
+            "continue" => TokenKind::Continue,
             _ => TokenKind::Ident(text.clone()),
         };
         self.make_token(kind)

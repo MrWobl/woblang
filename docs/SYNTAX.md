@@ -72,6 +72,18 @@ while i < 10 {
 }
 ```
 
+### `break` and `continue`
+
+```wbl
+i = 0
+while i < 10 {
+    i = i + 1
+    if i == 3 { continue }
+    if i == 6 { break }
+    print i
+}
+```
+
 ## Functions
 
 ```wbl
@@ -109,6 +121,6 @@ print "Привет, " + name
 
 - No arrays/lists/dicts yet (planned for later phases)
 - No imports/modules yet
-- No `break`/`continue` yet
+- No `for` loop yet (use `while`)
 - No static type system yet
 - REPL prints expression values automatically

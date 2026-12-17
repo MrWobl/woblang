@@ -34,6 +34,8 @@ impl std::error::Error for RuntimeError {}
 #[derive(Debug)]
 enum Signal {
     Return(Value),
+    Break { line: usize, col: usize },
+    Continue { line: usize, col: usize },
     Error(RuntimeError),
 }
 
@@ -268,6 +270,12 @@ impl Interpreter {
                 Err(Signal::Return(_)) => {
                     return Err(RuntimeError::new("Return outside function", 0, 0));
                 }
+                Err(Signal::Break { line, col }) => {
+                    return Err(RuntimeError::new("Break outside loop", line, col));
+                }
+                Err(Signal::Continue { line, col }) => {
+                    return Err(RuntimeError::new("Continue outside loop", line, col));
+                }
                 Err(Signal::Error(e)) => return Err(e),
             }
         }
@@ -278,6 +286,8 @@ impl Interpreter {
         self.eval_expr(expr).map_err(|s| match s {
             Signal::Error(e) => e,
             Signal::Return(_) => RuntimeError::new("Return outside function", 0, 0),
+            Signal::Break { line, col } => RuntimeError::new("Break outside loop", line, col),
+            Signal::Continue { line, col } => RuntimeError::new("Continue outside loop", line, col),
         })
     }
 
@@ -333,10 +343,23 @@ impl Interpreter {
                         break;
                     }
                     let block_env = Environment::new(Some(self.env.clone()));
-                    self.execute_block(body, block_env)?;
+                    match self.execute_block(body, block_env) {
+                        Ok(()) => {}
+                        Err(Signal::Break { .. }) => break,
+                        Err(Signal::Continue { .. }) => continue,
+                        Err(s) => return Err(s),
+                    }
                 }
                 Ok(())
             }
+            Stmt::Break { line, col } => Err(Signal::Break {
+                line: *line,
+                col: *col,
+            }),
+            Stmt::Continue { line, col } => Err(Signal::Continue {
+                line: *line,
+                col: *col,
+            }),
             Stmt::Function {
                 name, params, body, ..
             } => {
@@ -578,6 +601,12 @@ impl Interpreter {
                 match self.execute_block(&func.body, local) {
                     Ok(()) => Ok(Value::Nil),
                     Err(Signal::Return(v)) => Ok(v),
+                    Err(Signal::Break { line: bl, col: bc }) => Err(Signal::Error(
+                        RuntimeError::new("Break outside loop", bl, bc),
+                    )),
+                    Err(Signal::Continue { line: cl, col: cc }) => Err(Signal::Error(
+                        RuntimeError::new("Continue outside loop", cl, cc),
+                    )),
                     Err(Signal::Error(e)) => Err(Signal::Error(e)),
                 }
             }
@@ -636,4 +665,10 @@ fn num_bin(
 ) -> Result<Value, RuntimeError> {
     let (a, b) = as_nums(l, r, line, col, op)?;
     Ok(Value::Number(f(a, b)))
+}
+
+impl Default for Interpreter {
+    fn default() -> Self {
+        Self::new()
+    }
 }
