@@ -472,3 +472,54 @@ fn is_ident_start(c: char) -> bool {
 fn is_ident_continue(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
+
+/// Built-in function names (for tooling/highlighting only; they remain ordinary
+/// identifiers in the grammar and can be shadowed by user variables).
+pub fn is_builtin_name(name: &str) -> bool {
+    matches!(
+        name,
+        "say"
+            | "read"
+            | "clock"
+            | "len"
+            | "range"
+            | "sort"
+            | "trim"
+            | "upper"
+            | "lower"
+            | "abs"
+            | "min"
+            | "max"
+            | "floor"
+            | "ceil"
+            | "sqrt"
+            | "random"
+            | "split"
+            | "join"
+            | "replace"
+            | "contains"
+            | "type"
+            | "keys"
+            | "values"
+            | "read_file"
+            | "write_file"
+            | "sleep"
+            | "now"
+            | "delta_time"
+            | "json_parse"
+            | "json_stringify"
+    )
+}
+
+/// Full-line `*` comments, exposed for `--tokens` coloring. Comments are not
+/// emitted by the lexer as tokens, so they are printed separately by the CLI.
+pub fn comment_lines(source: &str) -> Vec<(usize, &str)> {
+    source
+        .lines()
+        .enumerate()
+        .filter_map(|(idx, line)| {
+            let trimmed = line.trim_start();
+            trimmed.starts_with('*').then_some((idx + 1, trimmed))
+        })
+        .collect()
+}

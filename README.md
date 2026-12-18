@@ -2,7 +2,7 @@
 
 **Woblang** — небольшой язык программирования с простым синтаксисом. Основная реализация — на **Rust**; Python-прототип остаётся только как референс в `bootstrap/python/`.
 
-> Текущая версия: **v0.3** (включает синтаксис v0.2 + мягкие ошибки `?` / `?=`).
+> Текущая версия: **v0.4** (синтаксис v0.2 + мягкие ошибки v0.3 + game-ready builtins и тулинг).
 
 ## Пример (v0.2)
 
@@ -60,9 +60,29 @@ say nums[10]?        * nil
 say ("nope" as num)? * nil
 ```
 
+## Что нового в v0.4
+
+```wbl
+* random, файлы, математика, строки, JSON и функциональные helpers
+do double(x) { return x * 2 }
+start = now()
+
+roll = random(1, 6)
+write_file("save.json", json.stringify({ name: "Саша", hp: 100 }))
+save = json.parse(read_file("save.json"))
+say "{save.name}: {save.hp}"
+
+say "a,b,c" |> split(",")
+say [1, 2, 3] |> map(double)
+
+sleep(16)
+dt = delta_time()
+say now() - start
+```
+
 ## Статус
 
-🚧 **Фаза 3 (v0.3)** — основной runtime пишется на **Rust**.
+🚧 **Фаза 4 (v0.4)** — game-ready runtime и тулинг на **Rust**.
 
 Работает:
 
@@ -75,8 +95,10 @@ say ("nope" as num)? * nil
 - операторы `<<` (добавление в список), `>>` (извлечение из списка), `|>` (конвейер)
 - `as string` / `as num`
 - доступ к полям словаря `.key` и `["key"]`
-- `use http`, `use json >> parse` как заглушки (привязки создаются, вызов — ошибка)
+- `use http` как заглушка; `json.stringify` / `json.parse` и `use json >> parse` работают
 - мягкие ошибки: `expr?` возвращает `nil` при runtime-ошибке; `name ?= expr` задаёт значение по умолчанию, если переменной нет или она `nil`
+- game-ready builtins: `random`, `read_file` / `write_file`, `sleep`, `abs` / `min` / `max` / `floor` / `ceil` / `sqrt`, `split` / `join` / `replace` / `contains`, `type` / `keys` / `values`, `map` / `filter` / `reduce`, `delta_time` / `now`
+- цветной CLI-вывод (ошибки, токены, `--check`, `--version`)
 
 Python-прототип сохранён в `bootstrap/python/` как референс для переноса логики.
 
@@ -91,9 +113,9 @@ Python-прототип сохранён в `bootstrap/python/` как рефе�
 |------|--------|------|
 | 1 | v0.1 | Historical baseline (fully replaced by v0.2) |
 | 2 | v0.2 | Current syntax: `say/read/do/use`, pipelines, dicts, casts, `*`-comments |
-| 3 | v0.3 | Мягкие ошибки `?` и `?=` (текущая) |
-| 4 | v0.4 | Аппаратные возможности ESP32 |
-| 5 | v0.5 | AI/LLM-нативные функции |
+| 3 | v0.3 | Мягкие ошибки `?` и `?=` |
+| 4 | v0.4 | Game-ready builtins, цветной CLI, VS Code-подсветка, release-скрипты (текущая) |
+| 5 | v0.5 | ESP32/AI-нативные функции и расширенный тулинг |
 | 6 | v1.0 | Модули, стандартная библиотека, `try`/`catch` |
 | — | later | Байткод/C/LLVM-бэкенды и тулинг (LSP, formatter, debugger) |
 
@@ -123,6 +145,13 @@ cargo run -- examples/math.wbl
 cargo run -- examples/fib.wbl
 cargo run -- examples/fizzbuzz.wbl
 cargo run -- examples/v02_features.wbl
+cargo run -- examples/v03_soft_errors.wbl
+cargo run -- examples/random_test.wbl
+cargo run -- examples/math_test.wbl
+cargo run -- examples/string_test.wbl
+cargo run -- examples/json_test.wbl
+cargo run -- examples/functional_test.wbl
+cargo run -- examples/time_test.wbl
 ```
 
 Проверки:
@@ -133,6 +162,19 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+## Релиз и тулинг
+
+```bash
+cargo build --release
+```
+
+- Релизный профиль включёт `strip`, `opt-level = 3` и `lto` (см. `Cargo.toml`).
+- Подсветка для VS Code:extension-манифест `package.json` и grammar `syntaxes/woblang.tmLanguage.json`.
+- Windows: `install_windows.ps1` / `uninstall_windows.ps1` (запускать от администратора).
+  Положите `woblang.ico` рядом со скриптом, чтобы назначить иконку `.wbl`.
+- Unix: `bash install_unix.sh` установит бинарник в `~/.local/bin`.
+- Ожидаемая структура архива описана в `release/LAYOUT.md`, краткая инструкция — `release/README.txt`.
+
 ## Bootstrap-прототип (Python, reference)
 
 ```bash
@@ -140,7 +182,7 @@ python bootstrap/python/woblang.py
 python bootstrap/python/woblang.py examples/hello.wbl
 ```
 
-Этот прототип использовался для быстрого старта и как референс при переносе на Rust. Он не является основной реализацией и может отставать от v0.2.
+Этот прототип использовался для быстрого старта и как референс при переносе на Rust. Он не является основной реализацией и может отставать от текущей версии.
 
 ## Структура проекта
 
@@ -149,14 +191,20 @@ python bootstrap/python/woblang.py examples/hello.wbl
 ├── examples/              # Примеры программ на Woblang (.wbl)
 ├── src/                   # Основная реализация на Rust
 │   ├── main.rs            # CLI + REPL
-│   ├── lexer.rs           # Лексер v0.2
-│   ├── parser.rs          # Парсер v0.2
-│   ├── ast.rs             # AST-узлы v0.2
-│   └── interpreter.rs     # Интерпретатор v0.2
+│   ├── lexer.rs           # Лексер (v0.2 + служебные helpers для CLI)
+│   ├── parser.rs          # Парсер (v0.2/v0.3)
+│   ├── ast.rs             # AST-узлы
+│   └── interpreter.rs     # Интерпретатор + builtins v0.4
 ├── tests/                 # Интеграционные тесты (CLI smoke)
 ├── bootstrap/
 │   └── python/            # Python bootstrap-прототип (reference)
 ├── docs/                  # Документация языка
+├── syntaxes/              # TextMate-грамматика для VS Code
+├── release/               # Шаблон релизного архива
+├── install_windows.ps1    # Регистрация .wbl и PATH (Windows)
+├── uninstall_windows.ps1  # Откат регистрации .wbl (Windows)
+├── install_unix.sh        # Установка в ~/.local/bin (Linux/macOS)
+├── package.json           # Манифест расширения VS Code
 ├── Cargo.toml
 └── README.md
 ```

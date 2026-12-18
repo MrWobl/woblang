@@ -1,0 +1,8 @@
+* v0.4: type / keys / values
+
+say type(42)
+say type("hi")
+say type([1])
+say type({a: 1})
+say keys({a: 1, b: 2})
+say values({a: 1, b: 2})

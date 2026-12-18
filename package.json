@@ -1,0 +1,28 @@
+{
+  "name": "woblang-language",
+  "displayName": "Woblang Language",
+  "description": "Syntax highlighting for Woblang (.wbl) files",
+  "version": "0.4.0",
+  "publisher": "MrWobl",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "woblang",
+        "aliases": ["Woblang", "woblang"],
+        "extensions": [".wbl"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "woblang",
+        "scopeName": "source.woblang",
+        "path": "./syntaxes/woblang.tmLanguage.json"
+      }
+    ]
+  }
+}

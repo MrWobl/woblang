@@ -192,7 +192,7 @@ say add(2, 3)
 }
 
 #[test]
-fn use_imports_are_stubs() {
+fn use_imports_work() {
     let out = run_source(
         r#"
 use http
@@ -210,7 +210,11 @@ x = parse("data")
 "#,
     );
     assert!(!bad.status.success());
-    assert!(stderr(&bad).contains("stub"), "stderr: {}", stderr(&bad));
+    assert!(
+        stderr(&bad).contains("json.parse"),
+        "stderr: {}",
+        stderr(&bad)
+    );
 
     let bad_module = run_source(
         r#"
@@ -284,6 +288,10 @@ fn tokens_check_and_ast_commands_work() {
     let out = run_args(&["--ast", "examples/math.wbl"]);
     assert_ok(&out);
     assert!(stdout(&out).contains("Say"));
+
+    let out = run_args(&["--tokens", "examples/comments.wbl"]);
+    assert_ok(&out);
+    assert!(stdout(&out).contains("COMMENT"));
 }
 
 #[test]
@@ -320,4 +328,60 @@ say nums[10]?
         stdout(&out),
         "42\nnil\nnil\ndefault\ndefault\n10\n10\nnil\n"
     );
+}
+
+#[test]
+fn random_test_example_runs() {
+    let out = run_file("examples/random_test.wbl");
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "random ok: true\ndamage ok: true\n");
+}
+
+#[test]
+fn file_test_example_runs() {
+    let out = run_file("examples/file_test.wbl");
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "game started\n");
+}
+
+#[test]
+fn math_test_example_runs() {
+    let out = run_file("examples/math_test.wbl");
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "5\n3\n7\n3\n4\n4\n");
+}
+
+#[test]
+fn string_test_example_runs() {
+    let out = run_file("examples/string_test.wbl");
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "[a, b, c]\na,b\nherro\ntrue\n");
+}
+
+#[test]
+fn util_test_example_runs() {
+    let out = run_file("examples/util_test.wbl");
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "number\nstring\nlist\ndict\n[a, b]\n[1, 2]\n");
+}
+
+#[test]
+fn json_test_example_runs() {
+    let out = run_file("examples/json_test.wbl");
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "true\nСаша\n100\nСаша\n");
+}
+
+#[test]
+fn functional_test_example_runs() {
+    let out = run_file("examples/functional_test.wbl");
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "[2, 4, 6]\n[3, 4]\n6\n");
+}
+
+#[test]
+fn time_test_example_runs() {
+    let out = run_file("examples/time_test.wbl");
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "number\n0\ntrue\ntrue\n");
 }

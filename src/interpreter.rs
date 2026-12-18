@@ -1,8 +1,10 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
+use std::fs;
 use std::io::{self, Write};
 use std::rc::Rc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::ast::{BinaryOp, CastType, Expr, Literal, LogicalOp, Stmt, TemplatePart, UnaryOp};
 
@@ -151,6 +153,7 @@ pub struct Environment {
 }
 
 pub type EnvRef = Rc<RefCell<Environment>>;
+type DictRef = Rc<RefCell<Vec<(String, Value)>>>;
 
 impl Environment {
     pub fn new(parent: Option<EnvRef>) -> EnvRef {
@@ -213,6 +216,7 @@ impl Environment {
 pub struct Interpreter {
     pub globals: EnvRef,
     env: EnvRef,
+    last_tick: Rc<RefCell<Option<Instant>>>,
 }
 
 impl Interpreter {
@@ -221,6 +225,7 @@ impl Interpreter {
         let interp = Self {
             globals: globals.clone(),
             env: globals.clone(),
+            last_tick: Rc::new(RefCell::new(None)),
         };
 
         interp.define_native("say", None, |_i, args, _l, _c| {
@@ -252,7 +257,6 @@ impl Interpreter {
         });
 
         interp.define_native("clock", Some(0), |_i, _args, _l, _c| {
-            use std::time::{SystemTime, UNIX_EPOCH};
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default();
@@ -314,6 +318,227 @@ impl Interpreter {
             Value::String(s) => Ok(Value::String(s.to_lowercase())),
             _ => Err(RuntimeError::new("lower() expects a string", l, c)),
         });
+
+        // math
+        interp.define_native("abs", Some(1), |_i, args, l, c| {
+            let n = expect_number(&args[0], "abs() expects a number", l, c)?;
+            Ok(Value::Number(n.abs()))
+        });
+        interp.define_native("min", Some(2), |_i, args, l, c| {
+            let a = expect_number(&args[0], "min() expects numbers", l, c)?;
+            let b = expect_number(&args[1], "min() expects numbers", l, c)?;
+            Ok(Value::Number(a.min(b)))
+        });
+        interp.define_native("max", Some(2), |_i, args, l, c| {
+            let a = expect_number(&args[0], "max() expects numbers", l, c)?;
+            let b = expect_number(&args[1], "max() expects numbers", l, c)?;
+            Ok(Value::Number(a.max(b)))
+        });
+        interp.define_native("floor", Some(1), |_i, args, l, c| {
+            let n = expect_number(&args[0], "floor() expects a number", l, c)?;
+            Ok(Value::Number(n.floor()))
+        });
+        interp.define_native("ceil", Some(1), |_i, args, l, c| {
+            let n = expect_number(&args[0], "ceil() expects a number", l, c)?;
+            Ok(Value::Number(n.ceil()))
+        });
+        interp.define_native("sqrt", Some(1), |_i, args, l, c| {
+            let n = expect_number(&args[0], "sqrt() expects a number", l, c)?;
+            if n < 0.0 {
+                return Err(RuntimeError::new(
+                    "sqrt() expects non-negative number",
+                    l,
+                    c,
+                ));
+            }
+            Ok(Value::Number(n.sqrt()))
+        });
+        interp.define_native("random", Some(2), |_i, args, l, c| {
+            let a = expect_number(&args[0], "random() expects numbers", l, c)?;
+            let b = expect_number(&args[1], "random() expects numbers", l, c)?;
+            let (minv, maxv) = if a <= b { (a, b) } else { (b, a) };
+            use rand::Rng;
+            let mut rng = rand::thread_rng();
+            if minv.fract() == 0.0 && maxv.fract() == 0.0 {
+                let v = rng.gen_range((minv as i64)..=(maxv as i64));
+                Ok(Value::Number(v as f64))
+            } else {
+                Ok(Value::Number(rng.gen_range(minv..=maxv)))
+            }
+        });
+
+        // strings / lists
+        interp.define_native("split", Some(2), |_i, args, l, c| {
+            let s = expect_string(&args[0], "split() expects string", l, c)?;
+            let sep = expect_string(&args[1], "split() expects separator string", l, c)?;
+            let parts: Vec<Value> = if sep.is_empty() {
+                s.chars().map(|ch| Value::String(ch.to_string())).collect()
+            } else {
+                s.split(&sep)
+                    .map(|p| Value::String(p.to_string()))
+                    .collect()
+            };
+            Ok(Value::List(Rc::new(RefCell::new(parts))))
+        });
+        interp.define_native("join", Some(2), |_i, args, l, c| {
+            let items = expect_list(&args[0], "join() expects list", l, c)?;
+            let sep = expect_string(&args[1], "join() expects separator string", l, c)?;
+            let s = items
+                .borrow()
+                .iter()
+                .map(Value::stringify)
+                .collect::<Vec<_>>()
+                .join(&sep);
+            Ok(Value::String(s))
+        });
+        interp.define_native("replace", Some(3), |_i, args, l, c| {
+            let s = expect_string(&args[0], "replace() expects string", l, c)?;
+            let from = expect_string(&args[1], "replace() expects string", l, c)?;
+            let to = expect_string(&args[2], "replace() expects string", l, c)?;
+            Ok(Value::String(s.replace(&from, &to)))
+        });
+        interp.define_native("contains", Some(2), |_i, args, l, c| {
+            match (&args[0], &args[1]) {
+                (Value::String(s), Value::String(sub)) => Ok(Value::Bool(s.contains(sub))),
+                (Value::List(items), v) => Ok(Value::Bool(items.borrow().iter().any(|x| x == v))),
+                _ => Err(RuntimeError::new(
+                    "contains() expects (string,string) or (list,value)",
+                    l,
+                    c,
+                )),
+            }
+        });
+
+        // util
+        interp.define_native("type", Some(1), |_i, args, _l, _c| {
+            let t = match &args[0] {
+                Value::Number(_) => "number",
+                Value::String(_) => "string",
+                Value::Bool(_) => "bool",
+                Value::Nil => "nil",
+                Value::List(_) => "list",
+                Value::Dict(_) => "dict",
+                Value::Module(_) => "module",
+                Value::Function(_) | Value::Native(_) => "function",
+            };
+            Ok(Value::String(t.to_string()))
+        });
+        interp.define_native("keys", Some(1), |_i, args, l, c| {
+            let d = expect_dict(&args[0], "keys() expects dict", l, c)?;
+            let ks = d
+                .borrow()
+                .iter()
+                .map(|(k, _)| Value::String(k.clone()))
+                .collect();
+            Ok(Value::List(Rc::new(RefCell::new(ks))))
+        });
+        interp.define_native("values", Some(1), |_i, args, l, c| {
+            let d = expect_dict(&args[0], "values() expects dict", l, c)?;
+            let vs = d.borrow().iter().map(|(_, v)| v.clone()).collect();
+            Ok(Value::List(Rc::new(RefCell::new(vs))))
+        });
+
+        // files
+        interp.define_native("read_file", Some(1), |_i, args, l, c| {
+            let path = expect_string(&args[0], "read_file() expects path string", l, c)?;
+            let content = fs::read_to_string(&path)
+                .map_err(|e| RuntimeError::new(format!("read_file('{}'): {}", path, e), l, c))?;
+            Ok(Value::String(content))
+        });
+        interp.define_native("write_file", Some(2), |_i, args, l, c| {
+            let path = expect_string(&args[0], "write_file() expects path string", l, c)?;
+            let content = args[1].stringify();
+            fs::write(&path, content)
+                .map_err(|e| RuntimeError::new(format!("write_file('{}'): {}", path, e), l, c))?;
+            Ok(Value::Nil)
+        });
+
+        // json
+        interp.define_native("json_stringify", Some(1), |_i, args, l, c| {
+            let json = value_to_json(&args[0], l, c)?;
+            Ok(Value::String(json.to_string()))
+        });
+        interp.define_native("json_parse", Some(1), |_i, args, l, c| {
+            let s = expect_string(&args[0], "json_parse() expects JSON string", l, c)?;
+            let v: serde_json::Value = serde_json::from_str(&s)
+                .map_err(|e| RuntimeError::new(format!("json_parse(): {}", e), l, c))?;
+            Ok(json_to_value(v))
+        });
+
+        // higher-order
+        interp.define_native("map", Some(2), |i, args, l, c| {
+            let items = expect_list(&args[0], "map() expects list", l, c)?;
+            let func = args[1].clone();
+            let snapshot = items.borrow().clone();
+            let mut out = Vec::new();
+            for v in snapshot {
+                out.push(
+                    i.call_value(func.clone(), vec![v], l, c)
+                        .map_err(|s| signal_to_runtime(s, l, c))?,
+                );
+            }
+            Ok(Value::List(Rc::new(RefCell::new(out))))
+        });
+        interp.define_native("filter", Some(2), |i, args, l, c| {
+            let items = expect_list(&args[0], "filter() expects list", l, c)?;
+            let func = args[1].clone();
+            let snapshot = items.borrow().clone();
+            let mut out = Vec::new();
+            for v in snapshot {
+                let keep = i
+                    .call_value(func.clone(), vec![v.clone()], l, c)
+                    .map_err(|s| signal_to_runtime(s, l, c))?;
+                if keep.truthy() {
+                    out.push(v);
+                }
+            }
+            Ok(Value::List(Rc::new(RefCell::new(out))))
+        });
+        interp.define_native("reduce", Some(3), |i, args, l, c| {
+            let items = expect_list(&args[0], "reduce() expects list", l, c)?;
+            let func = args[1].clone();
+            let snapshot = items.borrow().clone();
+            let mut acc = args[2].clone();
+            for v in snapshot {
+                acc = i
+                    .call_value(func.clone(), vec![acc, v], l, c)
+                    .map_err(|s| signal_to_runtime(s, l, c))?;
+            }
+            Ok(acc)
+        });
+
+        // time / esp32 sim
+        interp.define_native("sleep", Some(1), |_i, args, l, c| {
+            let ms = expect_number(&args[0], "sleep() expects milliseconds number", l, c)?;
+            if ms < 0.0 {
+                return Err(RuntimeError::new(
+                    "sleep() expects non-negative milliseconds",
+                    l,
+                    c,
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(ms as u64));
+            Ok(Value::Nil)
+        });
+        interp.define_native("now", Some(0), |_i, _a, _l, _c| {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default();
+            Ok(Value::Number(now.as_millis() as f64))
+        });
+        interp.define_native("delta_time", Some(0), |i, _a, _l, _c| {
+            let mut last = i.last_tick.borrow_mut();
+            let now = Instant::now();
+            let dt = match *last {
+                Some(prev) => now.duration_since(prev).as_secs_f64(),
+                None => 0.0,
+            };
+            *last = Some(now);
+            Ok(Value::Number(dt))
+        });
+
+        // global json module value
+        Environment::define(&interp.globals, "json".to_string(), json_module_value());
 
         interp
     }
@@ -512,23 +737,29 @@ impl Interpreter {
                 col,
             } => {
                 if let Some(func_name) = selector {
-                    let full_name = format!("{}.{}", module, func_name);
-                    let stub_name = full_name.clone();
-                    Environment::define(
-                        &self.env,
-                        func_name.clone(),
-                        Value::Native(NativeFn {
-                            name: full_name,
-                            arity: None,
-                            func: Rc::new(move |_i, _args, l, c| {
-                                Err(RuntimeError::new(
-                                    format!("'{}' is a stub (not implemented in v0.2)", stub_name),
-                                    l,
-                                    c,
-                                ))
+                    if let Some(native) = module_member_native(module, func_name) {
+                        Environment::define(&self.env, func_name.clone(), Value::Native(native));
+                    } else {
+                        let full_name = format!("{}.{}", module, func_name);
+                        let stub_name = full_name.clone();
+                        Environment::define(
+                            &self.env,
+                            func_name.clone(),
+                            Value::Native(NativeFn {
+                                name: full_name,
+                                arity: None,
+                                func: Rc::new(move |_i, _args, l, c| {
+                                    Err(RuntimeError::new(
+                                        format!("'{}' is a stub (not implemented)", stub_name),
+                                        l,
+                                        c,
+                                    ))
+                                }),
                             }),
-                        }),
-                    );
+                        );
+                    }
+                } else if module == "json" {
+                    Environment::define(&self.env, module.clone(), json_module_value());
                 } else {
                     Environment::define(&self.env, module.clone(), Value::Module(module.clone()));
                 }
@@ -789,18 +1020,22 @@ impl Interpreter {
                         ))
                     }),
                     Value::Module(module) => {
-                        let stub_name = format!("{}.{}", module, name);
-                        Ok(Value::Native(NativeFn {
-                            name: stub_name.clone(),
-                            arity: None,
-                            func: Rc::new(move |_i, _args, l, c| {
-                                Err(RuntimeError::new(
-                                    format!("'{}' is a stub (not implemented in v0.2)", stub_name),
-                                    l,
-                                    c,
-                                ))
-                            }),
-                        }))
+                        if let Some(nf) = module_member_native(&module, name) {
+                            Ok(Value::Native(nf))
+                        } else {
+                            let stub_name = format!("{}.{}", module, name);
+                            Ok(Value::Native(NativeFn {
+                                name: stub_name.clone(),
+                                arity: None,
+                                func: Rc::new(move |_i, _args, l, c| {
+                                    Err(RuntimeError::new(
+                                        format!("'{}' is a stub (not implemented)", stub_name),
+                                        l,
+                                        c,
+                                    ))
+                                }),
+                            }))
+                        }
                     }
                     _ => Err(Signal::Error(RuntimeError::new(
                         "'.' access works only on dicts and imported modules",
@@ -1066,6 +1301,141 @@ fn dict_set(entries: &Rc<RefCell<Vec<(String, Value)>>>, key: String, value: Val
         slot.1 = value;
     } else {
         entries.push((key, value));
+    }
+}
+
+fn expect_number(v: &Value, msg: &str, line: usize, col: usize) -> Result<f64, RuntimeError> {
+    match v {
+        Value::Number(n) => Ok(*n),
+        _ => Err(RuntimeError::new(msg, line, col)),
+    }
+}
+fn expect_string(v: &Value, msg: &str, line: usize, col: usize) -> Result<String, RuntimeError> {
+    match v {
+        Value::String(s) => Ok(s.clone()),
+        _ => Err(RuntimeError::new(msg, line, col)),
+    }
+}
+fn expect_list(
+    v: &Value,
+    msg: &str,
+    line: usize,
+    col: usize,
+) -> Result<Rc<RefCell<Vec<Value>>>, RuntimeError> {
+    match v {
+        Value::List(items) => Ok(items.clone()),
+        _ => Err(RuntimeError::new(msg, line, col)),
+    }
+}
+fn expect_dict(v: &Value, msg: &str, line: usize, col: usize) -> Result<DictRef, RuntimeError> {
+    match v {
+        Value::Dict(entries) => Ok(entries.clone()),
+        _ => Err(RuntimeError::new(msg, line, col)),
+    }
+}
+
+fn signal_to_runtime(s: Signal, line: usize, col: usize) -> RuntimeError {
+    match s {
+        Signal::Error(e) => e,
+        Signal::Return(_) => RuntimeError::new("Return outside function", line, col),
+        Signal::Break { line: l, col: c } => RuntimeError::new("Break outside loop", l, c),
+        Signal::Continue { line: l, col: c } => RuntimeError::new("Continue outside loop", l, c),
+    }
+}
+
+fn value_to_json(v: &Value, line: usize, col: usize) -> Result<serde_json::Value, RuntimeError> {
+    Ok(match v {
+        Value::Number(n) => {
+            if n.fract() == 0.0 && *n >= (i64::MIN as f64) && *n <= (i64::MAX as f64) {
+                serde_json::Value::Number(serde_json::Number::from(*n as i64))
+            } else {
+                serde_json::Number::from_f64(*n)
+                    .map(serde_json::Value::Number)
+                    .ok_or_else(|| {
+                        RuntimeError::new("Cannot encode non-finite number as JSON", line, col)
+                    })?
+            }
+        }
+        Value::String(s) => serde_json::Value::String(s.clone()),
+        Value::Bool(b) => serde_json::Value::Bool(*b),
+        Value::Nil => serde_json::Value::Null,
+        Value::List(items) => {
+            let mut arr = Vec::new();
+            for item in items.borrow().iter() {
+                arr.push(value_to_json(item, line, col)?);
+            }
+            serde_json::Value::Array(arr)
+        }
+        Value::Dict(entries) => {
+            let mut map = serde_json::Map::new();
+            for (k, val) in entries.borrow().iter() {
+                map.insert(k.clone(), value_to_json(val, line, col)?);
+            }
+            serde_json::Value::Object(map)
+        }
+        _ => {
+            return Err(RuntimeError::new(
+                "This value cannot be converted to JSON",
+                line,
+                col,
+            ));
+        }
+    })
+}
+
+fn json_module_value() -> Value {
+    Value::Dict(Rc::new(RefCell::new(vec![
+        (
+            "parse".to_string(),
+            Value::Native(module_member_native("json", "parse").unwrap()),
+        ),
+        (
+            "stringify".to_string(),
+            Value::Native(module_member_native("json", "stringify").unwrap()),
+        ),
+    ])))
+}
+
+fn module_member_native(module: &str, name: &str) -> Option<NativeFn> {
+    match (module, name) {
+        ("json", "parse") => Some(NativeFn {
+            name: "json.parse".to_string(),
+            arity: Some(1),
+            func: Rc::new(|_i, args, l, c| {
+                let s = expect_string(&args[0], "json.parse() expects JSON string", l, c)?;
+                let v: serde_json::Value = serde_json::from_str(&s)
+                    .map_err(|e| RuntimeError::new(format!("json.parse(): {}", e), l, c))?;
+                Ok(json_to_value(v))
+            }),
+        }),
+        ("json", "stringify") => Some(NativeFn {
+            name: "json.stringify".to_string(),
+            arity: Some(1),
+            func: Rc::new(|_i, args, l, c| {
+                let json = value_to_json(&args[0], l, c)?;
+                Ok(Value::String(json.to_string()))
+            }),
+        }),
+        _ => None,
+    }
+}
+
+fn json_to_value(v: serde_json::Value) -> Value {
+    match v {
+        serde_json::Value::Null => Value::Nil,
+        serde_json::Value::Bool(b) => Value::Bool(b),
+        serde_json::Value::Number(n) => Value::Number(n.as_f64().unwrap_or(0.0)),
+        serde_json::Value::String(s) => Value::String(s),
+        serde_json::Value::Array(arr) => Value::List(Rc::new(RefCell::new(
+            arr.into_iter().map(json_to_value).collect(),
+        ))),
+        serde_json::Value::Object(map) => {
+            let entries = map
+                .into_iter()
+                .map(|(k, v)| (k, json_to_value(v)))
+                .collect();
+            Value::Dict(Rc::new(RefCell::new(entries)))
+        }
     }
 }
 

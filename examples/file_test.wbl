@@ -1,0 +1,5 @@
+* v0.4: write_file / read_file
+
+path = "target/woblang_file_test.txt"
+write_file(path, "game started")
+say read_file(path)

@@ -1,0 +1,7 @@
+* v0.4: random(min, max) is inclusive
+
+roll = random(1, 6)
+say "random ok: {roll >= 1 and roll <= 6}"
+
+damage = random(5, 15)
+say "damage ok: {damage >= 5 and damage <= 15}"

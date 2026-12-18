@@ -1,0 +1,8 @@
+* v0.4: math builtins
+
+say abs(-5)
+say min(3, 7)
+say max(3, 7)
+say floor(3.7)
+say ceil(3.2)
+say sqrt(16)

@@ -1,0 +1,9 @@
+* v0.4: higher-order list helpers
+
+do double(x) { return x * 2 }
+do is_big(x) { return x > 2 }
+do add(a, b) { return a + b }
+
+say [1, 2, 3] |> map(double)
+say [1, 2, 3, 4] |> filter(is_big)
+say [1, 2, 3] |> reduce(add, 0)

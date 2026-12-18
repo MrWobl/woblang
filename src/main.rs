@@ -3,9 +3,11 @@ use std::fs;
 use std::io::{self, Write};
 use std::process;
 
+use colored::Colorize;
+
 use woblang::ast;
 use woblang::interpreter::{self, Interpreter};
-use woblang::lexer::{Lexer, TokenKind};
+use woblang::lexer::{Lexer, TokenKind, comment_lines, is_builtin_name};
 use woblang::parser::Parser;
 
 fn main() {
@@ -18,10 +20,13 @@ fn main() {
 
     match args[1].as_str() {
         "--help" | "-h" => print_help(),
-        "--version" | "-v" => println!("woblang {}", env!("CARGO_PKG_VERSION")),
+        "--version" | "-v" => println!(
+            "{}",
+            format!("woblang {}", env!("CARGO_PKG_VERSION")).green()
+        ),
         "--tokens" | "--lex" => {
             if args.len() < 3 {
-                eprintln!("Usage: woblang --tokens <file.wbl>");
+                eprintln!("{}", "Usage: woblang --tokens <file.wbl>".yellow());
                 process::exit(2);
             }
             if let Err(code) = run_tokens_file(&args[2]) {
@@ -30,7 +35,7 @@ fn main() {
         }
         "--check" => {
             if args.len() < 3 {
-                eprintln!("Usage: woblang --check <file.wbl>");
+                eprintln!("{}", "Usage: woblang --check <file.wbl>".yellow());
                 process::exit(2);
             }
             if let Err(code) = check_file(&args[2]) {
@@ -39,7 +44,7 @@ fn main() {
         }
         "--ast" => {
             if args.len() < 3 {
-                eprintln!("Usage: woblang --ast <file.wbl>");
+                eprintln!("{}", "Usage: woblang --ast <file.wbl>".yellow());
                 process::exit(2);
             }
             if let Err(code) = dump_ast_file(&args[2]) {
@@ -55,7 +60,12 @@ fn main() {
 }
 
 fn print_help() {
-    println!("Woblang {} (Rust, v0.3)", env!("CARGO_PKG_VERSION"));
+    println!(
+        "{}",
+        format!("Woblang {} (Rust, v0.4)", env!("CARGO_PKG_VERSION"))
+            .green()
+            .bold()
+    );
     println!();
     println!("Usage:");
     println!("  woblang                 Start REPL");
@@ -65,30 +75,32 @@ fn print_help() {
     println!("  woblang --tokens <file> Print tokens for a file");
     println!("  woblang --version       Show version");
     println!("  woblang --help          Show this help");
-    println!();
-    println!("Bootstrap prototype (Python reference): bootstrap/python/woblang.py");
+}
+
+fn print_error(msg: impl std::fmt::Display) {
+    eprintln!("{} {}", "error:".red().bold(), msg);
 }
 
 fn run_file(path: &str) -> Result<(), i32> {
     let source = fs::read_to_string(path).map_err(|e| {
-        eprintln!("Failed to read {}: {}", path, e);
+        print_error(format!("Failed to read {}: {}", path, e));
         1
     })?;
 
     let tokens = Lexer::new(&source).tokenize().map_err(|e| {
-        eprintln!("{}: {}", path, e);
+        print_error(format!("{}: {}", path, e));
         1
     })?;
 
     let mut parser = Parser::new(tokens);
     let program = parser.parse().map_err(|e| {
-        eprintln!("{}: {}", path, e);
+        print_error(format!("{}: {}", path, e));
         1
     })?;
 
     let mut interp = Interpreter::new();
     interp.interpret(&program).map_err(|e| {
-        eprintln!("{}: {}", path, e);
+        print_error(format!("{}: {}", path, e));
         1
     })?;
 
@@ -97,55 +109,104 @@ fn run_file(path: &str) -> Result<(), i32> {
 
 fn run_tokens_file(path: &str) -> Result<(), i32> {
     let source = fs::read_to_string(path).map_err(|e| {
-        eprintln!("Failed to read {}: {}", path, e);
+        print_error(format!("Failed to read {}: {}", path, e));
         1
     })?;
     let tokens = Lexer::new(&source).tokenize().map_err(|e| {
-        eprintln!("{}: {}", path, e);
+        print_error(format!("{}: {}", path, e));
         1
     })?;
+    let mut rows: Vec<(usize, usize, String)> = Vec::new();
+    for (line, text) in comment_lines(&source) {
+        rows.push((
+            line,
+            1,
+            format!(
+                "{:>3}:{:<3} {:<12} {}",
+                line,
+                1,
+                "COMMENT".bright_black(),
+                format!("{:?}", text).bright_black()
+            ),
+        ));
+    }
     for t in tokens {
-        println!(
-            "{:>3}:{:<3} {:<12} {:?}",
+        let name = token_name(&t.kind);
+        let colored_name = match &t.kind {
+            TokenKind::String(_) => name.green(),
+            TokenKind::Number(_) => name.yellow(),
+            TokenKind::Ident(builtin) if is_builtin_name(builtin) => name.cyan(),
+            TokenKind::If
+            | TokenKind::Else
+            | TokenKind::While
+            | TokenKind::Do
+            | TokenKind::Return
+            | TokenKind::Say
+            | TokenKind::Read
+            | TokenKind::Use
+            | TokenKind::True
+            | TokenKind::False
+            | TokenKind::Nil
+            | TokenKind::And
+            | TokenKind::Or
+            | TokenKind::Break
+            | TokenKind::Continue
+            | TokenKind::For
+            | TokenKind::In
+            | TokenKind::As => name.blue().bold(),
+            _ => name.normal(),
+        };
+        let lex = match &t.kind {
+            TokenKind::String(_) => format!("{:?}", t.lexeme).green(),
+            TokenKind::Number(_) => format!("{:?}", t.lexeme).yellow(),
+            TokenKind::Ident(builtin) if is_builtin_name(builtin) => {
+                format!("{:?}", t.lexeme).cyan()
+            }
+            _ => format!("{:?}", t.lexeme).normal(),
+        };
+        rows.push((
             t.line,
             t.col,
-            token_name(&t.kind),
-            t.lexeme
-        );
+            format!("{:>3}:{:<3} {:<12} {}", t.line, t.col, colored_name, lex),
+        ));
+    }
+    rows.sort_by_key(|(line, col, _)| (*line, *col));
+    for (_, _, row) in rows {
+        println!("{}", row);
     }
     Ok(())
 }
 
 fn check_file(path: &str) -> Result<(), i32> {
     let source = fs::read_to_string(path).map_err(|e| {
-        eprintln!("Failed to read {}: {}", path, e);
+        print_error(format!("Failed to read {}: {}", path, e));
         1
     })?;
     let tokens = Lexer::new(&source).tokenize().map_err(|e| {
-        eprintln!("{}: {}", path, e);
+        print_error(format!("{}: {}", path, e));
         1
     })?;
     let mut parser = Parser::new(tokens);
     parser.parse().map_err(|e| {
-        eprintln!("{}: {}", path, e);
+        print_error(format!("{}: {}", path, e));
         1
     })?;
-    println!("OK: {}", path);
+    println!("{} {}", "OK:".green().bold(), path);
     Ok(())
 }
 
 fn dump_ast_file(path: &str) -> Result<(), i32> {
     let source = fs::read_to_string(path).map_err(|e| {
-        eprintln!("Failed to read {}: {}", path, e);
+        print_error(format!("Failed to read {}: {}", path, e));
         1
     })?;
     let tokens = Lexer::new(&source).tokenize().map_err(|e| {
-        eprintln!("{}: {}", path, e);
+        print_error(format!("{}: {}", path, e));
         1
     })?;
     let mut parser = Parser::new(tokens);
     let program = parser.parse().map_err(|e| {
-        eprintln!("{}: {}", path, e);
+        print_error(format!("{}: {}", path, e));
         1
     })?;
     println!("{:#?}", program);
@@ -274,18 +335,18 @@ fn run_repl() {
                                         println!("{}", v.stringify());
                                     }
                                 }
-                                Err(e) => eprintln!("{}", e),
+                                Err(e) => print_error(e),
                             }
                             continue;
                         }
                         if let Err(e) = interp.interpret(&program) {
-                            eprintln!("{}", e);
+                            print_error(e);
                         }
                     }
-                    Err(e) => eprintln!("{}", e),
+                    Err(e) => print_error(e),
                 }
             }
-            Err(e) => eprintln!("{}", e),
+            Err(e) => print_error(e),
         }
     }
 }

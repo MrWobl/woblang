@@ -1,0 +1,6 @@
+* v0.4: string helpers work with pipelines
+
+say "a,b,c" |> split(",")
+say ["a", "b"] |> join(",")
+say "hello" |> replace("l", "r")
+say "hello" |> contains("ll")

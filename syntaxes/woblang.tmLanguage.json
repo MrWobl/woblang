@@ -1,0 +1,48 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Woblang",
+  "scopeName": "source.woblang",
+  "fileTypes": ["wbl"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#keywords" },
+    { "include": "#builtins" },
+    { "include": "#numbers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.woblang",
+          "match": "^\\s*\\*.*$"
+        },
+        {
+          "name": "comment.line.woblang",
+          "match": "\\*\\s+[^\\x00-\\x7F][^\\n]*$"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.woblang",
+      "match": "\"[^\"\\n]*\""
+    },
+    "keywords": {
+      "name": "keyword.woblang",
+      "match": "\\b(say|do|if|else|while|for|use|return|and|or|not|as|in|break|continue|true|false|nil)\\b"
+    },
+    "builtins": {
+      "name": "support.function.woblang",
+      "match": "\\b(random|read_file|write_file|sleep|abs|min|max|floor|ceil|sqrt|split|join|replace|contains|type|keys|values|read|len|clock|now|delta_time|json|json_parse|json_stringify|map|filter|reduce|trim|upper|lower)\\b"
+    },
+    "numbers": {
+      "name": "constant.numeric.woblang",
+      "match": "\\b\\d+(\\.\\d+)?\\b"
+    },
+    "operators": {
+      "name": "keyword.operator.woblang",
+      "match": "\\|>|<<|>>|\\?=|\\?|=|==|!=|<=|>=|\\+|-|\\*|/|%|!"
+    }
+  }
+}

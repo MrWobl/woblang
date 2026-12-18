@@ -1,0 +1,13 @@
+* v0.4: JSON saves via json.stringify / json.parse
+
+player = { name: "Саша", hp: 100 }
+saved = json.stringify(player)
+say contains(saved, "Саша")
+
+data = json.parse(saved)
+say data.name
+say data.hp
+
+use json >> parse
+data2 = parse(saved)
+say data2.name

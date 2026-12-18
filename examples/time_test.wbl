@@ -1,0 +1,14 @@
+* v0.4: now / delta_time / sleep
+
+t = now()
+say type(t)
+
+first = delta_time()
+say first
+
+sleep(20)
+second = delta_time()
+say second >= 0.01
+
+elapsed = now() - t
+say elapsed >= 10

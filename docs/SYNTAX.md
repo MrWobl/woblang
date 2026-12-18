@@ -1,8 +1,9 @@
-# Woblang Syntax (v0.3)
+# Woblang Syntax (v0.4)
 
 This document describes the syntax implemented by the Rust interpreter in this repository.
 
-> v0.2 was a full replacement for v0.1. v0.3 keeps the v0.2 syntax and adds soft errors.
+> v0.2 was a full replacement for v0.1. v0.3 added soft errors. v0.4 keeps both and adds
+> game-ready built-in functions plus tooling.
 > The old v0.1 forms (`print`, `input`, `def`, `import`, `push(...)`, `str(...)`, `num(...)`,
 > `#` and `//` comments) are not valid syntax.
 
@@ -283,17 +284,31 @@ say 21 |> double                 * 42
 
 A stage may be a function name, a call with extra arguments, `say`, or `read`.
 
-## `use` (stubs)
+## `use` (stubs and JSON)
 
 ```wbl
-use http
-use json >> parse
+use http            * stub binding
+use json >> parse   * real json.parse binding in v0.4
 ```
 
 `use module` defines a module binding. `use module >> name` defines a function
-binding. These are **stubs**: the bindings exist, but calling them fails with a
-message such as `'json.parse' is a stub (not implemented in v0.2)`. There is no
-real standard library yet.
+binding. `http` is still a stub: the binding exists, but calling it fails.
+`json` is real in v0.4: `json.parse` and `json.stringify` are available both as
+global dict members and through `use json` / `use json >> name`.
+
+## JSON saves
+
+```wbl
+player = { name: "Саша", hp: 100 }
+write_file("save.json", json.stringify(player))
+
+data = json.parse(read_file("save.json"))
+say data.name
+say data.hp
+```
+
+Objects become dicts, arrays become lists, JSON `null` becomes `nil`, and numbers
+become Woblang numbers. Functions/modules cannot be serialized.
 
 ## Built-in functions
 
@@ -302,11 +317,37 @@ real standard library yet.
 | `say(value)` | print a value and a newline (also available as a pipeline stage) |
 | `read(prompt?)` | read a line from stdin |
 | `clock()` | current Unix time in seconds |
+| `now()` | current Unix time in milliseconds |
+| `delta_time()` | seconds since the previous `delta_time()` call (`0` on first call) |
+| `sleep(ms)` | pause for `ms` milliseconds |
 | `len(x)` | length of a string, list or dict |
 | `range(n)` | list `[0, 1, ..., n-1]` |
 | `sort(list)` | new sorted copy of a list |
 | `trim(str)` | new string with leading/trailing whitespace removed |
 | `upper(str)` / `lower(str)` | case-converted copy of a string |
+| `random(min, max)` | inclusive random number between `min` and `max` |
+| `abs(n)`, `min(a,b)`, `max(a,b)`, `floor(n)`, `ceil(n)`, `sqrt(n)` | math helpers |
+| `split(str, sep)` | list of parts; an empty `sep` splits into characters |
+| `join(list, sep)` | string built from list values separated by `sep` |
+| `replace(str, from, to)` | string with all `from` occurrences replaced |
+| `contains(str, sub)` / `contains(list, value)` | membership test |
+| `type(value)` | `"number"`, `"string"`, `"bool"`, `"nil"`, `"list"`, `"dict"`, `"module"` or `"function"` |
+| `keys(dict)` / `values(dict)` | list of dict keys / values |
+| `read_file(path)` / `write_file(path, content)` | read/write UTF-8 text files |
+| `json.stringify(value)` | compact JSON string (also `json_stringify(value)`) |
+| `json.parse(str)` | parse JSON into Woblang values (also `json_parse(str)`) |
+| `map(list, fn)` | new list with `fn` applied to each item |
+| `filter(list, fn)` | new list with items for which `fn` is truthy |
+| `reduce(list, fn, init)` | accumulate items with `fn(acc, item)` |
+
+`split`, `join`, `replace`, `contains`, `map`, `filter` and `reduce` work naturally
+with `|>` because the piped value is passed as the first argument:
+
+```wbl
+say "a,b,c" |> split(",")
+say [1, 2, 3] |> map(double)
+say [1, 2, 3] |> reduce(add, 0)
+```
 
 ## Errors
 
@@ -335,11 +376,12 @@ woblang --help
 ```
 
 Running `woblang` without arguments starts the REPL. It supports multi-line
-blocks and prints the value of a single expression statement.
+blocks and prints the value of a single expression statement. CLI output is
+colored: errors are red/bold, usage hints are yellow, success messages are green,
+and `--tokens` colors keywords, strings, numbers, builtins and comments.
 
-## Not in v0.3
+## Not in v0.4
 
-- ESP32/hardware natives — planned for v0.4
-- AI/LLM natives — planned for v0.5
+- ESP32/hardware natives and AI/LLM natives — planned for v0.5
 - real modules, standard library, `try`/`catch` — planned for v1.0
 - bytecode VM flags (`--vm`, `--disasm`), static typing
