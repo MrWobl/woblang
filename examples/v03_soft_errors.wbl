@@ -1,0 +1,15 @@
+﻿* v0.3 мягкие ошибки
+
+port ?= 8080
+port ?= 3000
+say "port = {port}"
+
+name = nil
+name ?= "guest"
+say "name = {name}"
+
+nums = [1, 2, 3]
+say nums[10]?
+say ("42" as num)?
+say ("oops" as num)?
+say (10 / 0)?

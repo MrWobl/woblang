@@ -108,6 +108,12 @@ pub enum Expr {
         line: usize,
         col: usize,
     },
+    /// `expr?` - soft error: catch runtime error and return nil
+    Try {
+        expr: Box<Expr>,
+        line: usize,
+        col: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -166,6 +172,13 @@ pub enum Stmt {
         col: usize,
     },
     VarDecl {
+        name: String,
+        initializer: Expr,
+        line: usize,
+        col: usize,
+    },
+    /// `name ?= expr` - assign only when name is missing or nil.
+    DefaultAssign {
         name: String,
         initializer: Expr,
         line: usize,

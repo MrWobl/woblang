@@ -386,6 +386,27 @@ impl Interpreter {
                 }
                 Ok(())
             }
+            Stmt::DefaultAssign {
+                name,
+                initializer,
+                line,
+                col,
+            } => {
+                let should_assign = match Environment::get(&self.env, name, *line, *col) {
+                    Ok(Value::Nil) => true,
+                    Ok(_) => false,
+                    Err(_) => true,
+                };
+                if should_assign {
+                    let value = self.eval_expr(initializer)?;
+                    if Environment::exists(&self.env, name) {
+                        Environment::assign(&self.env, name, value, *line, *col)?;
+                    } else {
+                        Environment::define(&self.env, name.clone(), value);
+                    }
+                }
+                Ok(())
+            }
             Stmt::If {
                 condition,
                 then_branch,
@@ -842,6 +863,11 @@ impl Interpreter {
                     ))),
                 }
             }
+            Expr::Try { expr, .. } => match self.eval_expr(expr) {
+                Ok(v) => Ok(v),
+                Err(Signal::Error(_)) => Ok(Value::Nil),
+                Err(other) => Err(other),
+            },
             Expr::Call {
                 callee,
                 args,

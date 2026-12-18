@@ -1,10 +1,10 @@
-# Woblang Syntax (v0.2)
+# Woblang Syntax (v0.3)
 
 This document describes the syntax implemented by the Rust interpreter in this repository.
 
-> v0.2 is a **full replacement** for v0.1. The old forms (`print`, `input`, `def`,
-> `import`, `push(...)`, `str(...)`, `num(...)`, `#` and `//` comments) are no longer
-> valid syntax.
+> v0.2 was a full replacement for v0.1. v0.3 keeps the v0.2 syntax and adds soft errors.
+> The old v0.1 forms (`print`, `input`, `def`, `import`, `push(...)`, `str(...)`, `num(...)`,
+> `#` and `//` comments) are not valid syntax.
 
 ## Quick example
 
@@ -25,6 +25,10 @@ say "{user.name}: {user.age}"
 last = nums >>
 n = "42" as num
 s = n as string
+
+port ?= 8080
+bad = ("nope" as num)?
+say bad
 
 use http
 use json >> parse
@@ -73,6 +77,21 @@ x = x + 1
 
 Assignment creates a variable if it does not exist yet, otherwise it updates it.
 
+### Default assignment (`?=`)
+
+```wbl
+port ?= 8080
+port ?= 3000
+say port   * 8080
+
+name = nil
+name ?= "guest"
+say name   * guest
+```
+
+`name ?= expr` evaluates and assigns `expr` only when `name` is undefined or its
+current value is `nil`.
+
 ## Expressions
 
 - Arithmetic: `+ - * / %`
@@ -82,6 +101,19 @@ Assignment creates a variable if it does not exist yet, otherwise it updates it.
 - String concatenation: `"a" + b` (interpolation is usually clearer)
 - Indexing: `items[0]`, `items[-1]`, `"hi"[1]`, `user["name"]`
 - Member access: `user.name`
+
+### Soft errors (`?`)
+
+```wbl
+say ("42" as num)?    * 42
+say ("nope" as num)?  * nil
+say [1, 2][10]?       * nil
+say (1 / 0)?          * nil
+```
+
+`expr?` evaluates `expr`. If evaluation produces a runtime error, the result is
+`nil` instead of stopping the program. Control-flow signals (`return`, `break`,
+`continue`) are not swallowed.
 
 ### String interpolation
 
@@ -251,7 +283,7 @@ say 21 |> double                 * 42
 
 A stage may be a function name, a call with extra arguments, `say`, or `read`.
 
-## `use` (v0.2 stubs)
+## `use` (stubs)
 
 ```wbl
 use http
@@ -276,9 +308,6 @@ real standard library yet.
 | `trim(str)` | new string with leading/trailing whitespace removed |
 | `upper(str)` / `lower(str)` | case-converted copy of a string |
 
-Removed v0.1 builtins: `str(x)` → `x as string`, `num(x)` → `x as num`,
-`push(list, value)` → `list << value`.
-
 ## Errors
 
 Errors include a line and column:
@@ -291,6 +320,8 @@ Lexer errors are raised for `#`, `//`, unexpected characters and unterminated
 strings. Parser errors use messages such as `Expected ')' after arguments`.
 Runtime errors include division by zero, type errors, index out of range and
 calls to unimplemented `use` stubs.
+
+Use `expr?` to convert a runtime error into `nil` when a soft fallback is desired.
 
 ## CLI
 
@@ -306,9 +337,8 @@ woblang --help
 Running `woblang` without arguments starts the REPL. It supports multi-line
 blocks and prints the value of a single expression statement.
 
-## Not in v0.2
+## Not in v0.3
 
-- soft errors (`?`, `?=`) — planned for v0.3
 - ESP32/hardware natives — planned for v0.4
 - AI/LLM natives — planned for v0.5
 - real modules, standard library, `try`/`catch` — planned for v1.0

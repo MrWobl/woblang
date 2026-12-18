@@ -44,6 +44,8 @@ pub enum TokenKind {
     RShift, // >>
     Dot,
     Colon,
+    Question,   // ?
+    QuestionEq, // ?=
 
     // Punctuation
     LParen,
@@ -184,6 +186,13 @@ impl Lexer {
                     self.make_token(TokenKind::BangEq)
                 } else {
                     self.make_token(TokenKind::Bang)
+                }
+            }
+            '?' => {
+                if self.match_char('=') {
+                    self.make_token(TokenKind::QuestionEq)
+                } else {
+                    self.make_token(TokenKind::Question)
                 }
             }
             '=' => {

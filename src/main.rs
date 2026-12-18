@@ -55,7 +55,7 @@ fn main() {
 }
 
 fn print_help() {
-    println!("Woblang {} (Rust, v0.2)", env!("CARGO_PKG_VERSION"));
+    println!("Woblang {} (Rust, v0.3)", env!("CARGO_PKG_VERSION"));
     println!();
     println!("Usage:");
     println!("  woblang                 Start REPL");
@@ -194,6 +194,8 @@ fn token_name(kind: &TokenKind) -> &'static str {
         RShift => "RSHIFT",
         Dot => "DOT",
         Colon => "COLON",
+        Question => "QUESTION",
+        QuestionEq => "QUESTION_EQ",
         LParen => "LPAREN",
         RParen => "RPAREN",
         LBrace => "LBRACE",

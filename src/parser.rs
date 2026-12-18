@@ -117,6 +117,27 @@ impl Parser {
         if self.match_kind(&[TokenKindDiscriminant::Continue]) {
             return self.continue_statement();
         }
+        // Default assignment: IDENT '?=' expr (assign only if nil/undefined)
+        if self.check(TokenKindDiscriminant::Ident)
+            && self.check_next(TokenKindDiscriminant::QuestionEq)
+        {
+            let name_tok = self.advance().clone();
+            let name = name_tok_ident(&name_tok);
+            let line = name_tok.line;
+            let col = name_tok.col;
+            self.consume(
+                TokenKindDiscriminant::QuestionEq,
+                "Expected '?=' after identifier",
+            )?;
+            let initializer = self.expression()?;
+            self.consume_statement_end()?;
+            return Ok(Stmt::DefaultAssign {
+                name,
+                initializer,
+                line,
+                col,
+            });
+        }
         // Assignment / var decl: IDENT '=' expr
         if self.check(TokenKindDiscriminant::Ident) && self.check_next(TokenKindDiscriminant::Eq) {
             let name_tok = self.advance().clone();
@@ -482,26 +503,37 @@ impl Parser {
     /// `x as string`, `x as num`.
     fn cast(&mut self) -> Result<Expr, ParseError> {
         let mut expr = self.unary()?;
-        while self.match_kind(&[TokenKindDiscriminant::As]) {
-            let op = self.previous().clone();
-            let name_tok = self.consume_ident("Expected 'string' or 'num' after 'as'")?;
-            let target = match name_tok_ident(&name_tok).as_str() {
-                "string" => CastType::String,
-                "num" => CastType::Num,
-                other => {
-                    return Err(self.err(
-                        &format!("Unknown cast type '{}' (expected 'string' or 'num')", other),
-                        name_tok.line,
-                        name_tok.col,
-                    ));
-                }
-            };
-            expr = Expr::Cast {
-                object: Box::new(expr),
-                target,
-                line: op.line,
-                col: op.col,
-            };
+        loop {
+            if self.match_kind(&[TokenKindDiscriminant::As]) {
+                let op = self.previous().clone();
+                let name_tok = self.consume_ident("Expected 'string' or 'num' after 'as'")?;
+                let target = match name_tok_ident(&name_tok).as_str() {
+                    "string" => CastType::String,
+                    "num" => CastType::Num,
+                    other => {
+                        return Err(self.err(
+                            &format!("Unknown cast type '{}' (expected 'string' or 'num')", other),
+                            name_tok.line,
+                            name_tok.col,
+                        ));
+                    }
+                };
+                expr = Expr::Cast {
+                    object: Box::new(expr),
+                    target,
+                    line: op.line,
+                    col: op.col,
+                };
+            } else if self.match_kind(&[TokenKindDiscriminant::Question]) {
+                let op = self.previous().clone();
+                expr = Expr::Try {
+                    expr: Box::new(expr),
+                    line: op.line,
+                    col: op.col,
+                };
+            } else {
+                break;
+            }
         }
         Ok(expr)
     }
@@ -547,6 +579,13 @@ impl Parser {
                     name: name_tok_ident(&name_tok),
                     line: name_tok.line,
                     col: name_tok.col,
+                };
+            } else if self.match_kind(&[TokenKindDiscriminant::Question]) {
+                let op = self.previous().clone();
+                expr = Expr::Try {
+                    expr: Box::new(expr),
+                    line: op.line,
+                    col: op.col,
                 };
             } else {
                 break;
@@ -955,7 +994,8 @@ fn expr_pos(expr: &Expr) -> (usize, usize) {
         | Expr::Member { line, col, .. }
         | Expr::MemberAssign { line, col, .. }
         | Expr::Push { line, col, .. }
-        | Expr::Pop { line, col, .. } => (*line, *col),
+        | Expr::Pop { line, col, .. }
+        | Expr::Try { line, col, .. } => (*line, *col),
     }
 }
 
@@ -1008,6 +1048,8 @@ enum TokenKindDiscriminant {
     RShift,
     Dot,
     Colon,
+    Question,
+    QuestionEq,
     LParen,
     RParen,
     LBrace,
@@ -1060,6 +1102,8 @@ fn discriminant_of(kind: &TokenKind) -> TokenKindDiscriminant {
         TokenKind::RShift => TokenKindDiscriminant::RShift,
         TokenKind::Dot => TokenKindDiscriminant::Dot,
         TokenKind::Colon => TokenKindDiscriminant::Colon,
+        TokenKind::Question => TokenKindDiscriminant::Question,
+        TokenKind::QuestionEq => TokenKindDiscriminant::QuestionEq,
         TokenKind::LParen => TokenKindDiscriminant::LParen,
         TokenKind::RParen => TokenKindDiscriminant::RParen,
         TokenKind::LBrace => TokenKindDiscriminant::LBrace,

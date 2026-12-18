@@ -292,3 +292,32 @@ fn version_command_works() {
     assert_ok(&out);
     assert!(stdout(&out).contains("woblang "));
 }
+
+#[test]
+fn soft_errors_work() {
+    let out = run_source(
+        r#"
+x = "42" as num?
+say x
+y = "nope" as num?
+say y
+bad = (1 / 0)?
+say bad
+name ?= "default"
+say name
+name ?= "other"
+say name
+z ?= 10
+say z
+z ?= 20
+say z
+nums = [1, 2]
+say nums[10]?
+"#,
+    );
+    assert_ok(&out);
+    assert_eq!(
+        stdout(&out),
+        "42\nnil\nnil\ndefault\ndefault\n10\n10\nnil\n"
+    );
+}
