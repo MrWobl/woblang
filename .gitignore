@@ -26,3 +26,4 @@ build/
 *.obj
 *.pdb
 target_ci/
+*.vsix

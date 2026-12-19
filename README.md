@@ -186,7 +186,28 @@ cargo build --release
 ```
 
 - Релизный профиль включёт `strip`, `opt-level = 3` и `lto` (см. `Cargo.toml`).
-- Подсветка для VS Code:extension-манифест `package.json` и grammar `syntaxes/woblang.tmLanguage.json`.
+### Подсветка в VS Code
+
+Расширение лежит прямо в репозитории: `package.json` (манифест), `language-configuration.json`
+и `syntaxes/woblang.tmLanguage.json` (TextMate-грамматика для `.wbl`).
+
+Установить локально (нужны Node.js/npx и VS Code CLI `code` в PATH):
+
+```powershell
+.\install_vscode.ps1          # Windows
+```
+
+```bash
+bash install_vscode.sh         # Linux/macOS
+```
+
+Скрипт сам соберёт VSIX через `npx @vscode/vsce package` и выполнит
+`code --install-extension`. После установки перезагрузите окно VS Code
+(`Ctrl+Shift+P` → `Developer: Reload Window`). Проверить: `code --list-extensions`.
+
+Ручной вариант: `npx --yes @vscode/vsce package` и
+`code --install-extension woblang-language-0.5.0.vsix`.
+
 - Windows: `install_windows.ps1` / `uninstall_windows.ps1` (запускать от администратора).
   Положите `woblang.ico` рядом со скриптом, чтобы назначить иконку `.wbl`.
 - Unix: `bash install_unix.sh` установит бинарник в `~/.local/bin`.
