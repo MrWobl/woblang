@@ -1,9 +1,15 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn woblang_bin() -> PathBuf {
+    // Optional override for environments where the freshly linked debug binary
+    // is briefly locked by antivirus/indexing services (e.g. Windows).
+    if let Ok(p) = std::env::var("WOBLANG_TEST_BIN") {
+        return PathBuf::from(p);
+    }
     if let Some(p) = option_env!("CARGO_BIN_EXE_woblang") {
         return PathBuf::from(p);
     }
@@ -19,10 +25,23 @@ fn woblang_bin() -> PathBuf {
 }
 
 fn run_args(args: &[&str]) -> std::process::Output {
-    Command::new(woblang_bin())
-        .args(args)
-        .output()
-        .expect("failed to run woblang binary")
+    let bin = woblang_bin();
+    for attempt in 0..50 {
+        match Command::new(&bin).args(args).output() {
+            Ok(out) => return out,
+            Err(e)
+                if (e.kind() == std::io::ErrorKind::PermissionDenied
+                    || e.raw_os_error() == Some(32))
+                    && attempt < 49 =>
+            {
+                // On Windows the freshly linked test binary can be briefly locked
+                // by antivirus/indexing services.
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => panic!("failed to run woblang binary: {:?}", e),
+        }
+    }
+    unreachable!()
 }
 
 fn run_file(path: &str) -> std::process::Output {
@@ -384,4 +403,18 @@ fn time_test_example_runs() {
     let out = run_file("examples/time_test.wbl");
     assert_ok(&out);
     assert_eq!(stdout(&out), "number\n0\ntrue\ntrue\n");
+}
+
+#[test]
+fn esp32_test_example_runs() {
+    let out = run_file("examples/esp32_test.wbl");
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "=== esp32 module ===\n1\ntrue\n");
+}
+
+#[test]
+fn ai_test_example_runs() {
+    let out = run_file("examples/ai_test.wbl");
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "=== ai ===\ntrue\n");
 }

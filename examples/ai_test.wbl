@@ -1,0 +1,4 @@
+say "=== ai ==="
+* ai_chat should fail gracefully via ? when endpoint is unreachable
+val = ai_chat("hello", { "endpoint": "http://127.0.0.1:1", "timeout_ms": 5, "model": "demo" })?
+say val == nil

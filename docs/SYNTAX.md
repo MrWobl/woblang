@@ -1,9 +1,9 @@
-# Woblang Syntax (v0.4)
+# Woblang Syntax (v0.5)
 
 This document describes the syntax implemented by the Rust interpreter in this repository.
 
-> v0.2 was a full replacement for v0.1. v0.3 added soft errors. v0.4 keeps both and adds
-> game-ready built-in functions plus tooling.
+> v0.2 replaced v0.1. v0.3 added soft errors. v0.4 added game-ready builtins and tooling.
+> v0.5 adds ESP32 simulation and AI/LLM natives.
 > The old v0.1 forms (`print`, `input`, `def`, `import`, `push(...)`, `str(...)`, `num(...)`,
 > `#` and `//` comments) are not valid syntax.
 
@@ -284,17 +284,18 @@ say 21 |> double                 * 42
 
 A stage may be a function name, a call with extra arguments, `say`, or `read`.
 
-## `use` (stubs and JSON)
+## `use` (modules and stubs)
 
 ```wbl
 use http            * stub binding
-use json >> parse   * real json.parse binding in v0.4
+use json >> parse   * real json.parse binding
 ```
 
 `use module` defines a module binding. `use module >> name` defines a function
 binding. `http` is still a stub: the binding exists, but calling it fails.
-`json` is real in v0.4: `json.parse` and `json.stringify` are available both as
+`json` is real: `json.parse` and `json.stringify` are available both as
 global dict members and through `use json` / `use json >> name`.
+`esp32` and `ai` are real module bindings in v0.5 (simulation / configurable LLM client).
 
 ## JSON saves
 
@@ -339,7 +340,11 @@ become Woblang numbers. Functions/modules cannot be serialized.
 | `map(list, fn)` | new list with `fn` applied to each item |
 | `filter(list, fn)` | new list with items for which `fn` is truthy |
 | `reduce(list, fn, init)` | accumulate items with `fn(acc, item)` |
-
+| `pin_mode(pin, mode)` | ESP32-sim: set pin mode (`"input"`/`"output"`) |
+| `digital_write(pin, value)` / `digital_read(pin)` | ESP32-sim digital I/O |
+| `analog_write(pin, value)` / `analog_read(pin)` | ESP32-sim analog I/O |
+| `millis()` | milliseconds since program start |
+| `ai_chat(prompt_or_messages, options?)` | LLM request (OpenAI-like/Ollama response); configurable endpoint/model/key/timeout |
 `split`, `join`, `replace`, `contains`, `map`, `filter` and `reduce` work naturally
 with `|>` because the piped value is passed as the first argument:
 
@@ -380,8 +385,8 @@ blocks and prints the value of a single expression statement. CLI output is
 colored: errors are red/bold, usage hints are yellow, success messages are green,
 and `--tokens` colors keywords, strings, numbers, builtins and comments.
 
-## Not in v0.4
+## Not in v0.5
 
-- ESP32/hardware natives and AI/LLM natives — planned for v0.5
+- Real ESP32 hardware flashing/runtime binding (the current `esp32` module is a local simulator)
 - real modules, standard library, `try`/`catch` — planned for v1.0
 - bytecode VM flags (`--vm`, `--disasm`), static typing

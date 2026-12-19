@@ -25,3 +25,4 @@ build/
 *.out
 *.obj
 *.pdb
+target_ci/

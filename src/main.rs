@@ -62,7 +62,7 @@ fn main() {
 fn print_help() {
     println!(
         "{}",
-        format!("Woblang {} (Rust, v0.4)", env!("CARGO_PKG_VERSION"))
+        format!("Woblang {} (Rust, v0.5)", env!("CARGO_PKG_VERSION"))
             .green()
             .bold()
     );

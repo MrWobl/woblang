@@ -2,7 +2,7 @@
   "name": "woblang-language",
   "displayName": "Woblang Language",
   "description": "Syntax highlighting for Woblang (.wbl) files",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "MrWobl",
   "engines": {
     "vscode": "^1.80.0"

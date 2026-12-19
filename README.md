@@ -2,7 +2,7 @@
 
 **Woblang** — небольшой язык программирования с простым синтаксисом. Основная реализация — на **Rust**; Python-прототип остаётся только как референс в `bootstrap/python/`.
 
-> Текущая версия: **v0.4** (синтаксис v0.2 + мягкие ошибки v0.3 + game-ready builtins и тулинг).
+> Текущая версия: **v0.5** (v0.4 + ESP32-симуляция + AI/LLM-нативы).
 
 ## Пример (v0.2)
 
@@ -60,6 +60,23 @@ say nums[10]?        * nil
 say ("nope" as num)? * nil
 ```
 
+## Что нового в v0.5
+
+```wbl
+* ESP32-симуляция (без железа)
+use esp32
+esp32.pin_mode(2, "output")
+esp32.digital_write(2, 1)
+say esp32.digital_read(2)
+say esp32.millis()
+
+* AI/LLM (настраиваемый endpoint/model/key)
+answer = ai_chat("ping", { "endpoint": "http://localhost:11434/api/chat", "model": "local-model" })?
+say answer
+```
+
+Добавлено: `pin_mode`, `digital_write`, `digital_read`, `analog_read`, `analog_write`, `millis`, `ai_chat` (и модули `use esp32` / `use ai`).
+
 ## Что нового в v0.4
 
 ```wbl
@@ -82,7 +99,7 @@ say now() - start
 
 ## Статус
 
-🚧 **Фаза 4 (v0.4)** — game-ready runtime и тулинг на **Rust**.
+🚧 **Фаза 5 (v0.5)** — ESP32-симуляция и AI/LLM-нативы на **Rust** (крупное обновление).
 
 Работает:
 
@@ -114,8 +131,8 @@ Python-прототип сохранён в `bootstrap/python/` как рефе�
 | 1 | v0.1 | Historical baseline (fully replaced by v0.2) |
 | 2 | v0.2 | Current syntax: `say/read/do/use`, pipelines, dicts, casts, `*`-comments |
 | 3 | v0.3 | Мягкие ошибки `?` и `?=` |
-| 4 | v0.4 | Game-ready builtins, цветной CLI, VS Code-подсветка, release-скрипты (текущая) |
-| 5 | v0.5 | ESP32/AI-нативные функции и расширенный тулинг |
+| 4 | v0.4 | Game-ready builtins, цветной CLI, VS Code-подсветка, release-скрипты |
+| 5 | v0.5 | ESP32-симуляция + AI/LLM-нативы (текущая) |
 | 6 | v1.0 | Модули, стандартная библиотека, `try`/`catch` |
 | — | later | Байткод/C/LLVM-бэкенды и тулинг (LSP, formatter, debugger) |
 
@@ -194,7 +211,7 @@ python bootstrap/python/woblang.py examples/hello.wbl
 │   ├── lexer.rs           # Лексер (v0.2 + служебные helpers для CLI)
 │   ├── parser.rs          # Парсер (v0.2/v0.3)
 │   ├── ast.rs             # AST-узлы
-│   └── interpreter.rs     # Интерпретатор + builtins v0.4
+│   └── interpreter.rs     # Интерпретатор + builtins v0.4/v0.5
 ├── tests/                 # Интеграционные тесты (CLI smoke)
 ├── bootstrap/
 │   └── python/            # Python bootstrap-прототип (reference)

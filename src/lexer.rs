@@ -508,6 +508,13 @@ pub fn is_builtin_name(name: &str) -> bool {
             | "delta_time"
             | "json_parse"
             | "json_stringify"
+            | "millis"
+            | "pin_mode"
+            | "digital_write"
+            | "digital_read"
+            | "analog_read"
+            | "analog_write"
+            | "ai_chat"
     )
 }
 

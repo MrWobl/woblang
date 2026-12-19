@@ -1,0 +1,6 @@
+﻿say "=== esp32 module ==="
+use esp32
+esp32.pin_mode(4, "output")
+esp32.digital_write(4, true)
+say esp32.digital_read(4)
+say esp32.millis() >= 0

@@ -1,8 +1,8 @@
-# Документация языка Woblang (v0.4)
+# Документация языка Woblang (v0.5)
 
 Woblang — небольшой скриптовый язык с читаемым синтаксисом. Основная реализация — **Rust-интерпретатор** (`cargo run -- ...`).
 
-> Статус: **v0.4**. Включает синтаксис v0.2, мягкие ошибки `?` / `?=` и game-ready builtins.
+> Статус: **v0.5**. Включает синтаксис v0.2/v0.3/v0.4, мягкие ошибки `?` / `?=`, game-ready builtins, ESP32-симуляцию и AI/LLM-нативы.
 > Старые конструкции v0.1 (`print`, `input`, `def`, `import`, `push(...)`, `str(...)`, `num(...)`, а также комментарии `#` и `//`) не являются допустимым синтаксисом.
 
 ## Содержание
@@ -26,7 +26,7 @@ Woblang — небольшой скриптовый язык с читаемым
 - [Встроенные функции](#встроенные-функции)
 - [Ошибки](#ошибки)
 - [CLI и REPL](#cli-и-repl)
-- [Что не входит в v0.4](#что-не-входит-в-v04)
+- [Что не входит в v0.5](#что-не-входит-в-v05)
 - [Примеры](#примеры)
 
 ---
@@ -344,7 +344,7 @@ use http
 use json >> parse
 ```
 
-`use http` остаётся заглушкой. `json` в v0.4 реален: `use json` создаёт словарь с
+`use http` остаётся заглушкой. `json` в v0.5 реален: `use json` создаёт словарь с
 `parse` и `stringify`, а `use json >> parse` привязывает функцию `parse`.
 
 ---
@@ -416,6 +416,11 @@ say data.hp
 | `map(list, fn)` | новый список с применением `fn` к каждому элементу |
 | `filter(list, fn)` | новый список из элементов, для которых `fn` истина |
 | `reduce(list, fn, init)` | свёртка `fn(acc, item)` с начальным `init` |
+| `pin_mode(pin, mode)` | ESP32-sim: режим пина (`"input"` / `"output"`) |
+| `digital_write(pin, value)` / `digital_read(pin)` | ESP32-sim цифровой I/O |
+| `analog_write(pin, value)` / `analog_read(pin)` | ESP32-sim аналоговый I/O |
+| `millis()` | Миллисекунды с запуска программы (симуляция) |
+| `ai_chat(prompt_or_messages, options?)` | Запрос к LLM (OpenAI-like/Ollama); endpoint/model/key/timeout настраиваются |
 
 `split`, `join`, `replace`, `contains`, `map`, `filter` и `reduce` удобно
 использовать с `|>`: конвейер передаёт значение первым аргументом.
@@ -455,11 +460,19 @@ woblang --help
 
 ---
 
-## Что не входит в v0.4
+## Что нового в v0.5
 
-- аппаратные возможности ESP32 и AI/LLM-нативные функции — планируется в v0.5
-- реальные модули, стандартная библиотека, `try`/`catch` — планируется в v1.0
-- байткод-VM (`--vm`, `--disasm`), статическая типизация
+- `esp32` (симуляция, без железа): `pin_mode`, `digital_write`, `digital_read`, `analog_read`, `analog_write`, `millis` (глобально и как `esp32.*`).
+- `ai_chat(prompt_or_messages, options?)` / `ai.chat(...)`: запрос к LLM endpoint (OpenAI-compatible / Ollama). Настройка через dict (`endpoint`, `model`, `api_key`, `system`, `timeout_ms`) или env (`WOBLANG_AI_ENDPOINT`, `WOBLANG_AI_MODEL`, `WOBLANG_AI_API_KEY`).
+- Ошибки сети/AI можно безопасно ловить через `?`.
+
+---
+
+## Что не входит в v0.5
+
+- реальная прошивка/запуск на ESP32 железе (сейчас `esp32` — локальный симулятор)
+- реальный модульный резолвер файлов, стандартная библиотека, `try`/`catch` — планируется в v1.0
+- байткод-VM (`--vm`, `--disasm`), отладка статической типизации
 
 ---
 
@@ -472,6 +485,7 @@ woblang --help
 - `v03_soft_errors.wbl` — мягкие ошибки v0.3
 - `random_test.wbl`, `file_test.wbl`, `math_test.wbl`, `string_test.wbl`
 - `util_test.wbl`, `json_test.wbl`, `functional_test.wbl`, `time_test.wbl` — примеры v0.4
+- `esp32_test.wbl`, `ai_test.wbl`, `v05_esp32_ai.wbl` — примеры v0.5
 
 ```bash
 cargo fmt --all -- --check

@@ -217,6 +217,15 @@ pub struct Interpreter {
     pub globals: EnvRef,
     env: EnvRef,
     last_tick: Rc<RefCell<Option<Instant>>>,
+    sim_start: Instant,
+    pins: Rc<RefCell<HashMap<i64, PinState>>>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct PinState {
+    mode: String,
+    digital: bool,
+    analog: f64,
 }
 
 impl Interpreter {
@@ -226,6 +235,8 @@ impl Interpreter {
             globals: globals.clone(),
             env: globals.clone(),
             last_tick: Rc::new(RefCell::new(None)),
+            sim_start: Instant::now(),
+            pins: Rc::new(RefCell::new(HashMap::new())),
         };
 
         interp.define_native("say", None, |_i, args, _l, _c| {
@@ -536,9 +547,80 @@ impl Interpreter {
             *last = Some(now);
             Ok(Value::Number(dt))
         });
+        interp.define_native("millis", Some(0), |i, _a, _l, _c| {
+            Ok(Value::Number(i.sim_start.elapsed().as_millis() as f64))
+        });
+
+        // esp32 simulation
+        interp.define_native("pin_mode", Some(2), |i, args, l, c| {
+            let pin = expect_int_pin(&args[0], l, c)?;
+            let mode = expect_string(&args[1], "pin_mode() expects mode string", l, c)?;
+            let mode_l = mode.to_lowercase();
+            if mode_l != "input" && mode_l != "output" {
+                return Err(RuntimeError::new(
+                    "pin_mode() mode must be \"input\" or \"output\"",
+                    l,
+                    c,
+                ));
+            }
+            let mut pins = i.pins.borrow_mut();
+            let entry = pins.entry(pin).or_default();
+            entry.mode = mode_l;
+            Ok(Value::Nil)
+        });
+        interp.define_native("digital_write", Some(2), |i, args, l, c| {
+            let pin = expect_int_pin(&args[0], l, c)?;
+            let val = &args[1];
+            let bit = match val {
+                Value::Bool(b) => *b,
+                Value::Number(n) => *n != 0.0,
+                _ => {
+                    return Err(RuntimeError::new(
+                        "digital_write() expects bool or number value",
+                        l,
+                        c,
+                    ));
+                }
+            };
+            let mut pins = i.pins.borrow_mut();
+            let entry = pins.entry(pin).or_default();
+            if entry.mode.is_empty() {
+                entry.mode = "output".to_string();
+            }
+            entry.digital = bit;
+            Ok(Value::Nil)
+        });
+        interp.define_native("digital_read", Some(1), |i, args, l, c| {
+            let pin = expect_int_pin(&args[0], l, c)?;
+            let pins = i.pins.borrow();
+            let bit = pins.get(&pin).map(|p| p.digital).unwrap_or(false);
+            Ok(Value::Number(if bit { 1.0 } else { 0.0 }))
+        });
+        interp.define_native("analog_read", Some(1), |i, args, l, c| {
+            let pin = expect_int_pin(&args[0], l, c)?;
+            let pins = i.pins.borrow();
+            let v = pins.get(&pin).map(|p| p.analog).unwrap_or(0.0);
+            Ok(Value::Number(v))
+        });
+        interp.define_native("analog_write", Some(2), |i, args, l, c| {
+            let pin = expect_int_pin(&args[0], l, c)?;
+            let v = expect_number(&args[1], "analog_write() expects number value", l, c)?;
+            let mut pins = i.pins.borrow_mut();
+            let entry = pins.entry(pin).or_default();
+            if entry.mode.is_empty() {
+                entry.mode = "output".to_string();
+            }
+            entry.analog = v;
+            Ok(Value::Nil)
+        });
+
+        // AI / LLM
+        interp.define_native("ai_chat", None, |_i, args, l, c| ai_chat_impl(&args, l, c));
 
         // global json module value
         Environment::define(&interp.globals, "json".to_string(), json_module_value());
+        Environment::define(&interp.globals, "esp32".to_string(), esp32_module_value());
+        Environment::define(&interp.globals, "ai".to_string(), ai_module_value());
 
         interp
     }
@@ -760,6 +842,10 @@ impl Interpreter {
                     }
                 } else if module == "json" {
                     Environment::define(&self.env, module.clone(), json_module_value());
+                } else if module == "esp32" {
+                    Environment::define(&self.env, module.clone(), esp32_module_value());
+                } else if module == "ai" {
+                    Environment::define(&self.env, module.clone(), ai_module_value());
                 } else {
                     Environment::define(&self.env, module.clone(), Value::Module(module.clone()));
                 }
@@ -1334,6 +1420,155 @@ fn expect_dict(v: &Value, msg: &str, line: usize, col: usize) -> Result<DictRef,
     }
 }
 
+fn expect_int_pin(v: &Value, line: usize, col: usize) -> Result<i64, RuntimeError> {
+    let n = expect_number(v, "pin number must be a number", line, col)?;
+    if n.fract() != 0.0 {
+        return Err(RuntimeError::new(
+            "pin number must be an integer",
+            line,
+            col,
+        ));
+    }
+    Ok(n as i64)
+}
+
+fn ai_chat_impl(args: &[Value], line: usize, col: usize) -> Result<Value, RuntimeError> {
+    // ai_chat(prompt)
+    // ai_chat(prompt, options_dict)
+    // ai_chat(messages_list, options_dict)
+    if args.is_empty() || args.len() > 2 {
+        return Err(RuntimeError::new(
+            "ai_chat() expects (prompt) or (prompt/messages, options_dict)",
+            line,
+            col,
+        ));
+    }
+
+    let mut endpoint = std::env::var("WOBLANG_AI_ENDPOINT")
+        .unwrap_or_else(|_| "http://127.0.0.1:11434/api/chat".to_string());
+    let mut model = std::env::var("WOBLANG_AI_MODEL").unwrap_or_else(|_| "local-model".to_string());
+    let mut api_key = std::env::var("WOBLANG_AI_API_KEY").ok();
+    let mut system: Option<String> = None;
+    let mut timeout_ms: u64 = 30_000;
+
+    if args.len() == 2 {
+        let opts = expect_dict(&args[1], "ai_chat() options must be a dict", line, col)?;
+        for (k, v) in opts.borrow().iter() {
+            match k.as_str() {
+                "endpoint" | "url" => {
+                    endpoint = expect_string(v, "ai_chat() endpoint must be a string", line, col)?
+                }
+                "model" => model = expect_string(v, "ai_chat() model must be a string", line, col)?,
+                "api_key" | "key" => {
+                    api_key = Some(expect_string(
+                        v,
+                        "ai_chat() api_key must be a string",
+                        line,
+                        col,
+                    )?)
+                }
+                "system" => {
+                    system = Some(expect_string(
+                        v,
+                        "ai_chat() system must be a string",
+                        line,
+                        col,
+                    )?)
+                }
+                "timeout_ms" => {
+                    let n = expect_number(v, "ai_chat() timeout_ms must be a number", line, col)?;
+                    if n < 0.0 {
+                        return Err(RuntimeError::new(
+                            "ai_chat() timeout_ms must be non-negative",
+                            line,
+                            col,
+                        ));
+                    }
+                    timeout_ms = n as u64;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let mut messages: Vec<serde_json::Value> = Vec::new();
+    if let Some(sys) = system {
+        messages.push(serde_json::json!({"role":"system","content":sys}));
+    }
+    match &args[0] {
+        Value::String(prompt) => {
+            messages.push(serde_json::json!({"role":"user","content":prompt}));
+        }
+        Value::List(items) => {
+            for m in items.borrow().iter() {
+                let d = expect_dict(m, "ai_chat() messages must be dicts", line, col)?;
+                let mut role = "user".to_string();
+                let mut content = String::new();
+                for (k, v) in d.borrow().iter() {
+                    if k == "role" {
+                        role =
+                            expect_string(v, "ai_chat() message role must be string", line, col)?;
+                    } else if k == "content" {
+                        content = v.stringify();
+                    }
+                }
+                messages.push(serde_json::json!({"role": role, "content": content}));
+            }
+        }
+        _ => {
+            return Err(RuntimeError::new(
+                "ai_chat() first arg must be a prompt string or messages list",
+                line,
+                col,
+            ));
+        }
+    }
+
+    let body = serde_json::json!({
+        "model": model,
+        "messages": messages,
+        "stream": false
+    });
+
+    let agent = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_millis(timeout_ms))
+        .build();
+    let mut req = agent
+        .post(&endpoint)
+        .set("Content-Type", "application/json");
+    if let Some(key) = api_key {
+        req = req.set("Authorization", &format!("Bearer {}", key));
+    }
+    let resp = req
+        .send_json(body)
+        .map_err(|e| RuntimeError::new(format!("ai_chat() request failed: {}", e), line, col))?;
+    let json: serde_json::Value = resp.into_json().map_err(|e| {
+        RuntimeError::new(format!("ai_chat() invalid JSON response: {}", e), line, col)
+    })?;
+
+    // OpenAI-like: choices[0].message.content ; Ollama: message.content ; fallback: stringify
+    if let Some(content) = json
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c0| c0.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(|v| v.as_str())
+    {
+        return Ok(Value::String(content.to_string()));
+    }
+    if let Some(content) = json
+        .get("message")
+        .and_then(|m| m.get("content"))
+        .and_then(|v| v.as_str())
+    {
+        return Ok(Value::String(content.to_string()));
+    }
+    if let Some(s) = json.as_str() {
+        return Ok(Value::String(s.to_string()));
+    }
+    Ok(Value::String(json.to_string()))
+}
+
 fn signal_to_runtime(s: Signal, line: usize, col: usize) -> RuntimeError {
     match s {
         Signal::Error(e) => e,
@@ -1396,6 +1631,46 @@ fn json_module_value() -> Value {
     ])))
 }
 
+fn esp32_module_value() -> Value {
+    Value::Dict(Rc::new(RefCell::new(vec![
+        (
+            "millis".to_string(),
+            Value::Native(module_member_native("esp32", "millis").unwrap()),
+        ),
+        (
+            "pin_mode".to_string(),
+            Value::Native(module_member_native("esp32", "pin_mode").unwrap()),
+        ),
+        (
+            "digital_write".to_string(),
+            Value::Native(module_member_native("esp32", "digital_write").unwrap()),
+        ),
+        (
+            "digital_read".to_string(),
+            Value::Native(module_member_native("esp32", "digital_read").unwrap()),
+        ),
+        (
+            "analog_read".to_string(),
+            Value::Native(module_member_native("esp32", "analog_read").unwrap()),
+        ),
+        (
+            "analog_write".to_string(),
+            Value::Native(module_member_native("esp32", "analog_write").unwrap()),
+        ),
+        (
+            "sleep".to_string(),
+            Value::Native(module_member_native("esp32", "sleep").unwrap()),
+        ),
+    ])))
+}
+
+fn ai_module_value() -> Value {
+    Value::Dict(Rc::new(RefCell::new(vec![(
+        "chat".to_string(),
+        Value::Native(module_member_native("ai", "chat").unwrap()),
+    )])))
+}
+
 fn module_member_native(module: &str, name: &str) -> Option<NativeFn> {
     match (module, name) {
         ("json", "parse") => Some(NativeFn {
@@ -1415,6 +1690,115 @@ fn module_member_native(module: &str, name: &str) -> Option<NativeFn> {
                 let json = value_to_json(&args[0], l, c)?;
                 Ok(Value::String(json.to_string()))
             }),
+        }),
+        ("esp32", "millis") => Some(NativeFn {
+            name: "esp32.millis".to_string(),
+            arity: Some(0),
+            func: Rc::new(|i, _args, _l, _c| {
+                Ok(Value::Number(i.sim_start.elapsed().as_millis() as f64))
+            }),
+        }),
+        ("esp32", "sleep") => Some(NativeFn {
+            name: "esp32.sleep".to_string(),
+            arity: Some(1),
+            func: Rc::new(|_i, args, l, c| {
+                let ms =
+                    expect_number(&args[0], "esp32.sleep() expects milliseconds number", l, c)?;
+                if ms < 0.0 {
+                    return Err(RuntimeError::new(
+                        "esp32.sleep() expects non-negative milliseconds",
+                        l,
+                        c,
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(ms as u64));
+                Ok(Value::Nil)
+            }),
+        }),
+        ("esp32", "pin_mode") => Some(NativeFn {
+            name: "esp32.pin_mode".to_string(),
+            arity: Some(2),
+            func: Rc::new(|i, args, l, c| {
+                let pin = expect_int_pin(&args[0], l, c)?;
+                let mode = expect_string(&args[1], "pin_mode() expects mode string", l, c)?;
+                let mode_l = mode.to_lowercase();
+                if mode_l != "input" && mode_l != "output" {
+                    return Err(RuntimeError::new(
+                        "pin_mode() mode must be \"input\" or \"output\"",
+                        l,
+                        c,
+                    ));
+                }
+                let mut pins = i.pins.borrow_mut();
+                let entry = pins.entry(pin).or_default();
+                entry.mode = mode_l;
+                Ok(Value::Nil)
+            }),
+        }),
+        ("esp32", "digital_write") => Some(NativeFn {
+            name: "esp32.digital_write".to_string(),
+            arity: Some(2),
+            func: Rc::new(|i, args, l, c| {
+                let pin = expect_int_pin(&args[0], l, c)?;
+                let bit = match &args[1] {
+                    Value::Bool(b) => *b,
+                    Value::Number(n) => *n != 0.0,
+                    _ => {
+                        return Err(RuntimeError::new(
+                            "digital_write() expects bool or number value",
+                            l,
+                            c,
+                        ));
+                    }
+                };
+                let mut pins = i.pins.borrow_mut();
+                let entry = pins.entry(pin).or_default();
+                if entry.mode.is_empty() {
+                    entry.mode = "output".to_string();
+                }
+                entry.digital = bit;
+                Ok(Value::Nil)
+            }),
+        }),
+        ("esp32", "digital_read") => Some(NativeFn {
+            name: "esp32.digital_read".to_string(),
+            arity: Some(1),
+            func: Rc::new(|i, args, l, c| {
+                let pin = expect_int_pin(&args[0], l, c)?;
+                let pins = i.pins.borrow();
+                let bit = pins.get(&pin).map(|p| p.digital).unwrap_or(false);
+                Ok(Value::Number(if bit { 1.0 } else { 0.0 }))
+            }),
+        }),
+        ("esp32", "analog_read") => Some(NativeFn {
+            name: "esp32.analog_read".to_string(),
+            arity: Some(1),
+            func: Rc::new(|i, args, l, c| {
+                let pin = expect_int_pin(&args[0], l, c)?;
+                let pins = i.pins.borrow();
+                let v = pins.get(&pin).map(|p| p.analog).unwrap_or(0.0);
+                Ok(Value::Number(v))
+            }),
+        }),
+        ("esp32", "analog_write") => Some(NativeFn {
+            name: "esp32.analog_write".to_string(),
+            arity: Some(2),
+            func: Rc::new(|i, args, l, c| {
+                let pin = expect_int_pin(&args[0], l, c)?;
+                let v = expect_number(&args[1], "analog_write() expects number value", l, c)?;
+                let mut pins = i.pins.borrow_mut();
+                let entry = pins.entry(pin).or_default();
+                if entry.mode.is_empty() {
+                    entry.mode = "output".to_string();
+                }
+                entry.analog = v;
+                Ok(Value::Nil)
+            }),
+        }),
+        ("ai", "chat") => Some(NativeFn {
+            name: "ai.chat".to_string(),
+            arity: None,
+            func: Rc::new(|_i, args, l, c| ai_chat_impl(&args, l, c)),
         }),
         _ => None,
     }

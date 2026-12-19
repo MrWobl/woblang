@@ -34,7 +34,7 @@
     },
     "builtins": {
       "name": "support.function.woblang",
-      "match": "\\b(random|read_file|write_file|sleep|abs|min|max|floor|ceil|sqrt|split|join|replace|contains|type|keys|values|read|len|clock|now|delta_time|json|json_parse|json_stringify|map|filter|reduce|trim|upper|lower)\\b"
+      "match": "\\b(random|read_file|write_file|sleep|abs|min|max|floor|ceil|sqrt|split|join|replace|contains|type|keys|values|read|len|clock|now|delta_time|millis|pin_mode|digital_write|digital_read|analog_read|analog_write|ai_chat|esp32|ai|json|json_parse|json_stringify|map|filter|reduce|trim|upper|lower)\\b"
     },
     "numbers": {
       "name": "constant.numeric.woblang",

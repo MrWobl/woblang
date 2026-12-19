@@ -1,6 +1,6 @@
 # Release archive layout
 
-Expected archive name: `woblang-v0.4.0-windows-x86_64.zip`.
+Expected archive name: `woblang-v0.5.0-windows-x86_64.zip`.
 
 ```text
 woblang/
@@ -26,7 +26,7 @@ Copy-Item target/release/woblang.exe "$stage/bin/"
 Copy-Item examples "$stage/examples" -Recurse
 Copy-Item docs "$stage/docs" -Recurse
 Copy-Item install_windows.ps1, uninstall_windows.ps1, README.txt $stage/
-Compress-Archive -Path $stage -DestinationPath release/woblang-v0.4.0-windows-x86_64.zip -Force
+Compress-Archive -Path $stage -DestinationPath release/woblang-v0.5.0-windows-x86_64.zip -Force
 ```
 
 `woblang.ico` is not committed to the repository; put it into `icons/` before

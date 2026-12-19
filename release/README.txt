@@ -1,4 +1,4 @@
-Woblang v0.4.0 (Windows)
+Woblang v0.5.0 (Windows)
 
 1. Run woblang\bin\woblang.exe directly, or add bin\ to PATH.
 2. For file association and the .wbl icon, right-click install_windows.ps1

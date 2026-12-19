@@ -1,0 +1,12 @@
+* v0.5: esp32 simulation + ai_chat
+say "=== esp32 sim ==="
+pin_mode(2, "output")
+digital_write(2, 1)
+say digital_read(2)
+analog_write(34, 512)
+say analog_read(34)
+say millis() >= 0
+
+say "=== ai (safe via ?) ==="
+res = ai_chat("ping", { "endpoint": "http://127.0.0.1:1/nope", "timeout_ms": 10 })?
+say res == nil
