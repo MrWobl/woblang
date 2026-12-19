@@ -4,6 +4,8 @@
 
 > Текущая версия: **v0.5** (v0.4 + ESP32-симуляция + AI/LLM-нативы).
 
+**Установка:** полный гайд — [INSTALL.md](INSTALL.md) (Windows, Linux/macOS, PATH, `.wbl`, VS Code, устранение неполадок).
+
 ## Пример (v0.2)
 
 ```wbl
