@@ -3,6 +3,14 @@ name = "woblang"
 version = "0.5.0"
 edition = "2024"
 
+[[bin]]
+name = "woblang"
+path = "src/main.rs"
+
+[[bin]]
+name = "wo"
+path = "src/bin/wo.rs"
+
 [dependencies]
 colored = "2.1"
 rand = "0.8"

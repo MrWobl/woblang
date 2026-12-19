@@ -29,6 +29,7 @@ cargo build --release
 $stage = 'release/stage/woblang'
 New-Item -ItemType Directory -Force -Path "$stage/bin", "$stage/icons" | Out-Null
 Copy-Item target/release/woblang.exe "$stage/bin/"
+Copy-Item target/release/wo.exe "$stage/bin/"
 Copy-Item examples "$stage/examples" -Recurse
 Copy-Item docs "$stage/docs" -Recurse
 Copy-Item install_windows.ps1, uninstall_windows.ps1, install_vscode.ps1, install_vscode.sh, README.txt $stage/

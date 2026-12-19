@@ -19,11 +19,19 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 $root = $PSScriptRoot
 $exe = Join-Path $root 'bin\woblang.exe'
+$woExe = Join-Path $root 'bin\wo.exe'
 $icon = Join-Path $root 'icons\woblang.ico'
 
 if (-not (Test-Path -LiteralPath $exe)) {
-    Write-Error "Expected $exe. Build with 'cargo build --release' and copy the binary to bin\\."
+    Write-Error "Expected $exe. Build with 'cargo build --release' and copy the binaries to bin\\."
     exit 1
+}
+
+# Short alias: wo run script.wbl
+if (Test-Path -LiteralPath $woExe) {
+    Write-Host "Short command available: wo.exe" -ForegroundColor Green
+} else {
+    Write-Host "Note: wo.exe not found next to woblang.exe. The 'wo' short command is optional." -ForegroundColor Yellow
 }
 
 $binDir = Split-Path -Parent $exe

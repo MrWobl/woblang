@@ -138,37 +138,61 @@ Python-прототип сохранён в `bootstrap/python/` как рефе�
 
 ## Запуск (Rust, основной вариант)
 
-```bash
-# запустить файл
-cargo run -- examples/hello.wbl
+После сборки доступны две команды: `wo` (короткая) и `woblang` (полная). Они одинаковые.
 
-# запустить REPL
-cargo run
+```bash
+# собрать
+cargo build --release
+
+# запустить скрипт
+./target/release/wo run examples/hello.wbl
+# или коротко:
+./target/release/wo examples/hello.wbl
+
+# REPL
+./target/release/wo
 
 # проверить синтаксис без запуска
-cargo run -- --check examples/hello.wbl
+./target/release/wo check examples/hello.wbl
 
-# показать AST (отладка парсера)
-cargo run -- --ast examples/math.wbl
+# показать AST / токены (отладка)
+./target/release/wo ast examples/math.wbl
+./target/release/wo tokens examples/math.wbl
+```
 
-# показать токены (отладка лексера)
-cargo run -- --tokens examples/math.wbl
+На Windows:
+
+```powershell
+.\target\release\wo.exe run .\examples\hello.wbl
+```
+
+После `install_windows.ps1` (или добавления `bin/` в PATH) можно просто:
+
+```powershell
+wo run .\script.wbl
+wo .\script.wbl
+```
+
+Через Cargo (без отдельной сборки):
+
+```bash
+cargo run -- run examples/hello.wbl
 ```
 
 Примеры:
 
 ```bash
-cargo run -- examples/math.wbl
-cargo run -- examples/fib.wbl
-cargo run -- examples/fizzbuzz.wbl
-cargo run -- examples/v02_features.wbl
-cargo run -- examples/v03_soft_errors.wbl
-cargo run -- examples/random_test.wbl
-cargo run -- examples/math_test.wbl
-cargo run -- examples/string_test.wbl
-cargo run -- examples/json_test.wbl
-cargo run -- examples/functional_test.wbl
-cargo run -- examples/time_test.wbl
+wo run examples/math.wbl
+wo run examples/fib.wbl
+wo run examples/fizzbuzz.wbl
+wo run examples/v02_features.wbl
+wo run examples/v03_soft_errors.wbl
+wo run examples/random_test.wbl
+wo run examples/math_test.wbl
+wo run examples/string_test.wbl
+wo run examples/json_test.wbl
+wo run examples/functional_test.wbl
+wo run examples/time_test.wbl
 ```
 
 Проверки:
