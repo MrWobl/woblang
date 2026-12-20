@@ -1,16 +1,21 @@
-Woblang v0.5.0 (Windows)
+Woblang (language folder)
 
-1. Run scripts:
-     woblang\bin\wo.exe run .\script.wbl
-     woblang\bin\wo.exe .\script.wbl
-   (woblang.exe is the same command with a longer name.)
-2. Add bin\ to PATH, or run install_windows.ps1 as Administrator for PATH + .wbl association.
-   Optional: put woblang.ico into icons\ before installing.
-3. Double-click a .wbl file to run it.
-4. To undo the association, run uninstall_windows.ps1 as Administrator.
+This folder is the ready-to-use Woblang package (no Rust required).
 
-Documentation: docs\LANGUAGE.md (RU), docs\SYNTAX.md (EN)
+Windows:
+  1. Run:  .\install_windows.ps1
+     (adds bin\ to User PATH and registers .wbl; no admin needed)
+  2. Open a NEW terminal, then:
+       wo version
+       wo run .\examples\hello.wbl
+  Or run directly without install:
+       .\bin\wo.exe run .\examples\hello.wbl
+
+Linux/macOS:
+  bash install_unix.sh
+
+Docs:    docs\LANGUAGE.md (RU), docs\SYNTAX.md (EN)
 Examples: examples\*.wbl
+Full guide: INSTALL.md
 
-On Linux/macOS: build with cargo build --release, then run
-bash install_unix.sh from the repository root.
+Source code (for developers): https://github.com/MrWobl/woblang

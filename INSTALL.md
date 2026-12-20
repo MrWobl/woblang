@@ -1,6 +1,6 @@
 # Установка Woblang v0.5.0
 
-Полный гайд: от исходников или готового архива, PATH, ассоциация `.wbl`, подсветка в VS Code и проверка результата.
+Полный гайд: от готового релиза (без Rust) или из исходников, PATH, ассоциация `.wbl`, подсветка в VS Code и проверка результата.
 
 ## 0. Что именно ставится
 
@@ -12,78 +12,74 @@
 | Расширение VS Code | подсветка синтаксиса `.wbl` | Нет |
 | ESP32/AI-нативы | уже вшиты в бинарник, отдельно не ставятся | — |
 
-**Важно:** для запуска готового бинарника Rust не нужен. Rust нужен только если собираете из исходников. Python-прототип в `bootstrap/python/` — только референс, не рантайм.
+**Важно:** для обычного использования Rust **не нужен**. Пользователь скачивает готовый бинарник из Releases (или ставит его одной командой). Rust нужен только разработчикам, которые собирают Woblang из исходников. Python-прототип в `bootstrap/python/` — только референс, не рантайм.
 
 ---
 
 ## 1. Требования
 
-- **Из исходников:** Rust >= 1.85 (edition 2024), `cargo`/`rustc`, Git.
-  Установить при отсутствии: <https://rustup.rs> → `rustup default stable`.
-- **Готовый архив Windows:** Windows x86_64, PowerShell 5.1+ (встроен в Windows).
-- **Linux/macOS:** сборка из исходников (Rust), либо свой бинарник.
+- **Обычная установка (без Rust):** Windows x86_64 / Linux x86_64 / macOS x86_64, интернет для скачивания релиза, PowerShell 5.1+ (Windows) или `bash`+`curl` (Linux/macOS).
+- **Из исходников (для разработки):** Rust >= 1.85 (edition 2024), `cargo`/`rustc`, Git. Установить: <https://rustup.rs> → `rustup default stable`.
 - **Подсветка VS Code:** VS Code 1.80+, `code` в PATH; для сборки VSIX — Node.js с `npx` (есть fallback на копирование файлов без `npx`).
 - **AI/LLM функции:** доступ к любому OpenAI-совместимому endpoint или Ollama. Ключ/endpoint настраиваются, захардкоженного провайдера нет.
 
 ---
 
-## 2. Быстрая установка: Windows из репозитория (рекомендуется)
+## 2. Быстрая установка без Rust (рекомендуется для пользователей)
 
-Откройте PowerShell в папке, куда хотите положить проект:
-
-```powershell
-git clone https://github.com/MrWobl/woblang.git
-cd woblang
-cargo build --release
-.\install_windows.ps1
-```
-
-Инсталлятор (по умолчанию `-Scope User`, администратор **не нужен**):
-
-1. создаст `bin\` и скопирует туда свежие `wo.exe` и `woblang.exe` из `target\release\`;
-2. добавит `...\woblang\bin` в **User PATH** (без дублей);
-3. зарегистрирует `.wbl` → `Woblang.Script` в `HKCU\Software\Classes` с иконкой `icons\woblang.ico`;
-4. обновит кэш иконок Проводника.
-
-Для общесистемной установки (нужен админ):
+### Windows (одна команда)
 
 ```powershell
-.\install_windows.ps1 -Scope Machine
+irm https://raw.githubusercontent.com/MrWobl/woblang/main/bootstrap/install.ps1 | iex
 ```
 
-**Перезапустите терминал** (и VS Code, если он был открыт), затем проверьте:
+Скрипт скачает последний релиз из GitHub Releases, распакует в `%LOCALAPPDATA%\Woblang` и добавит `bin\` в User PATH. **Rust не нужен.**
+
+Перезапустите терминал и проверьте:
 
 ```powershell
-wo version                       # woblang 0.5.0
-wo run examples\hello.wbl        # Hello, Woblang!
-wo check examples\hello.wbl      # OK: examples\hello.wbl
+wo version
+wo run .\script.wbl
 ```
 
-Если PowerShell ругается на запрет выполнения скриптов:
+### Linux / macOS (одна команда)
 
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+```bash
+curl -fsSL https://raw.githubusercontent.com/MrWobl/woblang/main/bootstrap/install.sh | bash
 ```
+
+Скрипт скачает релиз в `~/.local/share/woblang` и сделает симлинки в `~/.local/bin`.
+
+> Примечание: релизные архивы появляются после публикации тега (`v0.5.0` и т.д.) на GitHub Releases. Пока релиза нет — используйте разделы ниже (архив вручную или сборка из исходников).
 
 ---
 
-## 3. Windows из готового архива (Rust не нужен)
+## 3. Установка из готового архива (без Rust)
 
-1. Скачайте и распакуйте `woblang-v0.5.0-windows-x86_64.zip`.
-2. Зайдите в распакованную папку `woblang\` и запустите:
+1. Откройте <https://github.com/MrWobl/woblang/releases> и скачайте архив для вашей системы:
+   - Windows: `woblang-vX.Y.Z-x86_64-pc-windows-msvc.zip`
+   - Linux: `woblang-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz`
+   - macOS (Intel): `woblang-vX.Y.Z-x86_64-apple-darwin.tar.gz`
+2. Распакуйте архив — внутри будет папка `woblang/` (это "папка языка": `bin/`, `examples/`, `docs/`, инсталляторы).
+3. Установите:
 
+   **Windows (PowerShell):**
    ```powershell
-   .\install_windows.ps1
+   cd woblang
+   .\install_windows.ps1          # User PATH + ассоциация .wbl, без админа
    ```
 
-   Если бинарники уже лежат в `bin\`, инсталлятор просто добавит PATH и ассоциацию.
-3. Перезапустите терминал, проверьте `wo version`.
+   **Linux/macOS:**
+   ```bash
+   cd woblang
+   bash install_unix.sh
+   ```
 
-Можно и без установки — запускать напрямую:
+4. Перезапустите терминал, проверьте `wo version`.
 
+Можно и без установки — запускать прямо из архива:
 ```powershell
-woblang\bin\wo.exe run .\script.wbl
-woblang\bin\woblang.exe .\script.wbl
+.\woblang\bin\wo.exe run .\script.wbl
 ```
 
 ---
