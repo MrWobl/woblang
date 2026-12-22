@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -211,6 +212,13 @@ impl Environment {
         let parent = env.borrow().parent.clone();
         parent.is_some_and(|p| Environment::exists(&p, name))
     }
+
+    fn snapshot(&self) -> Vec<(String, Value)> {
+        self.values
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    }
 }
 
 pub struct Interpreter {
@@ -220,6 +228,8 @@ pub struct Interpreter {
     sim_start: Instant,
     pins: Rc<RefCell<HashMap<i64, PinState>>>,
     script_args: Vec<String>,
+    script_dir: Option<PathBuf>,
+    module_depth: usize,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -231,10 +241,14 @@ struct PinState {
 
 impl Interpreter {
     pub fn new() -> Self {
-        Self::with_script_args(Vec::new())
+        Self::with_script_context(Vec::new(), None)
     }
 
     pub fn with_script_args(script_args: Vec<String>) -> Self {
+        Self::with_script_context(script_args, None)
+    }
+
+    pub fn with_script_context(script_args: Vec<String>, script_dir: Option<PathBuf>) -> Self {
         let globals = Environment::new(None);
         let interp = Self {
             globals: globals.clone(),
@@ -243,6 +257,8 @@ impl Interpreter {
             sim_start: Instant::now(),
             pins: Rc::new(RefCell::new(HashMap::new())),
             script_args,
+            script_dir,
+            module_depth: 0,
         };
 
         interp.define_native("say", None, |_i, args, _l, _c| {
@@ -493,6 +509,62 @@ impl Interpreter {
             }
             Ok(Value::Number(total))
         });
+        interp.define_native("index_of", Some(2), |_i, args, l, c| {
+            match (&args[0], &args[1]) {
+                (Value::String(s), Value::String(needle)) => {
+                    Ok(s.find(needle).map_or(Value::Nil, |pos| {
+                        Value::Number(s[..pos].chars().count() as f64)
+                    }))
+                }
+                (Value::List(items), needle) => {
+                    let found = items.borrow().iter().position(|v| v == needle);
+                    Ok(found.map_or(Value::Nil, |pos| Value::Number(pos as f64)))
+                }
+                _ => Err(RuntimeError::new(
+                    "index_of() expects (string,string) or (list,value)",
+                    l,
+                    c,
+                )),
+            }
+        });
+        interp.define_native("slice", None, |_i, args, l, c| {
+            if args.len() < 2 || args.len() > 3 {
+                return Err(RuntimeError::new("slice() expects 2 or 3 arguments", l, c));
+            }
+            let start = expect_number(&args[1], "slice() index must be a number", l, c)?;
+            let end = if args.len() == 3 {
+                Some(expect_number(
+                    &args[2],
+                    "slice() index must be a number",
+                    l,
+                    c,
+                )?)
+            } else {
+                None
+            };
+            let normalize = |idx: f64, len: usize| -> usize {
+                if idx < 0.0 {
+                    (len as f64 + idx).max(0.0) as usize
+                } else {
+                    (idx as usize).min(len)
+                }
+            };
+            match &args[0] {
+                Value::List(items) => {
+                    let src = items.borrow().clone();
+                    let s = normalize(start, src.len());
+                    let e = normalize(end.unwrap_or(src.len() as f64), src.len()).max(s);
+                    Ok(Value::List(Rc::new(RefCell::new(src[s..e].to_vec()))))
+                }
+                Value::String(sv) => {
+                    let chars: Vec<char> = sv.chars().collect();
+                    let s = normalize(start, chars.len());
+                    let e = normalize(end.unwrap_or(chars.len() as f64), chars.len()).max(s);
+                    Ok(Value::String(chars[s..e].iter().collect()))
+                }
+                _ => Err(RuntimeError::new("slice() expects a list or string", l, c)),
+            }
+        });
         // util
         interp.define_native("type", Some(1), |_i, args, _l, _c| {
             let t = match &args[0] {
@@ -521,6 +593,43 @@ impl Interpreter {
             let vs = d.borrow().iter().map(|(_, v)| v.clone()).collect();
             Ok(Value::List(Rc::new(RefCell::new(vs))))
         });
+        interp.define_native("has", Some(2), |_i, args, l, c| match &args[0] {
+            Value::Dict(entries) => {
+                let key = expect_string(&args[1], "has() expects a string key for dict", l, c)?;
+                Ok(Value::Bool(entries.borrow().iter().any(|(k, _)| k == &key)))
+            }
+            Value::String(s) => {
+                let sub = expect_string(&args[1], "has() expects a string for string", l, c)?;
+                Ok(Value::Bool(s.contains(&sub)))
+            }
+            Value::List(items) => Ok(Value::Bool(items.borrow().iter().any(|v| v == &args[1]))),
+            _ => Err(RuntimeError::new(
+                "has() expects dict, string or list",
+                l,
+                c,
+            )),
+        });
+        interp.define_native("delete", Some(2), |_i, args, l, c| {
+            let d = expect_dict(&args[0], "delete() expects dict", l, c)?;
+            let key = expect_string(&args[1], "delete() expects a string key", l, c)?;
+            let mut entries = d.borrow_mut();
+            let before = entries.len();
+            entries.retain(|(k, _)| k != &key);
+            Ok(Value::Bool(entries.len() < before))
+        });
+        interp.define_native("get", None, |_i, args, l, c| {
+            if args.len() < 2 || args.len() > 3 {
+                return Err(RuntimeError::new("get() expects 2 or 3 arguments", l, c));
+            }
+            let d = expect_dict(&args[0], "get() expects dict", l, c)?;
+            let key = expect_string(&args[1], "get() expects a string key", l, c)?;
+            let fallback = args.get(2).cloned().unwrap_or(Value::Nil);
+            Ok(d.borrow()
+                .iter()
+                .find(|(k, _)| k == &key)
+                .map(|(_, v)| v.clone())
+                .unwrap_or(fallback))
+        });
 
         // files
         interp.define_native("read_file", Some(1), |_i, args, l, c| {
@@ -535,6 +644,38 @@ impl Interpreter {
             fs::write(&path, content)
                 .map_err(|e| RuntimeError::new(format!("write_file('{}'): {}", path, e), l, c))?;
             Ok(Value::Nil)
+        });
+        interp.define_native("append_file", Some(2), |_i, args, l, c| {
+            use std::io::Write;
+            let path = expect_string(&args[0], "append_file() expects path string", l, c)?;
+            let content = args[1].stringify();
+            let mut f = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .map_err(|e| RuntimeError::new(format!("append_file('{}'): {}", path, e), l, c))?;
+            f.write_all(content.as_bytes())
+                .map_err(|e| RuntimeError::new(format!("append_file('{}'): {}", path, e), l, c))?;
+            Ok(Value::Nil)
+        });
+        interp.define_native("file_exists", Some(1), |_i, args, l, c| {
+            let path = expect_string(&args[0], "file_exists() expects path string", l, c)?;
+            Ok(Value::Bool(std::path::Path::new(&path).exists()))
+        });
+        interp.define_native("remove_file", Some(1), |_i, args, l, c| {
+            let path = expect_string(&args[0], "remove_file() expects path string", l, c)?;
+            fs::remove_file(&path)
+                .map_err(|e| RuntimeError::new(format!("remove_file('{}'): {}", path, e), l, c))?;
+            Ok(Value::Nil)
+        });
+        interp.define_native("list_dir", Some(1), |_i, args, l, c| {
+            let path = expect_string(&args[0], "list_dir() expects path string", l, c)?;
+            let entries = fs::read_dir(&path)
+                .map_err(|e| RuntimeError::new(format!("list_dir('{}'): {}", path, e), l, c))?
+                .filter_map(|e| e.ok().and_then(|e| e.file_name().into_string().ok()))
+                .map(Value::String)
+                .collect();
+            Ok(Value::List(Rc::new(RefCell::new(entries))))
         });
 
         // json
@@ -728,6 +869,13 @@ impl Interpreter {
         Environment::define(&interp.globals, "json".to_string(), json_module_value());
         Environment::define(&interp.globals, "esp32".to_string(), esp32_module_value());
         Environment::define(&interp.globals, "ai".to_string(), ai_module_value());
+        for name in ["math", "string", "list", "dict", "fs", "sys", "time"] {
+            Environment::define(
+                &interp.globals,
+                name.to_string(),
+                stdlib_module_value(name, &interp.globals),
+            );
+        }
 
         interp
     }
@@ -919,6 +1067,36 @@ impl Interpreter {
                 };
                 Err(Signal::Return(v))
             }
+            Stmt::Throw { expr, line, col } => {
+                let v = self.eval_expr(expr)?;
+                Err(Signal::Error(RuntimeError::new(v.stringify(), *line, *col)))
+            }
+            Stmt::Try {
+                body,
+                catch_name,
+                catch_body,
+                ..
+            } => {
+                let block_env = Environment::new(Some(self.env.clone()));
+                match self.execute_block(body, block_env) {
+                    Ok(()) => Ok(()),
+                    Err(Signal::Error(e)) => {
+                        let catch_env = Environment::new(Some(self.env.clone()));
+                        if let Some(name) = catch_name {
+                            Environment::define(&catch_env, name.clone(), Value::String(e.message));
+                        }
+                        self.execute_block(catch_body, catch_env)
+                    }
+                    Err(s) => Err(s),
+                }
+            }
+            Stmt::Import {
+                path,
+                alias,
+                selector,
+                line,
+                col,
+            } => self.execute_import(path, alias.as_deref(), selector.as_deref(), *line, *col),
             Stmt::Use {
                 module,
                 selector,
@@ -928,6 +1106,11 @@ impl Interpreter {
                 if let Some(func_name) = selector {
                     if let Some(native) = module_member_native(module, func_name) {
                         Environment::define(&self.env, func_name.clone(), Value::Native(native));
+                    } else if stdlib_members(module).contains(&func_name.as_str()) {
+                        let found = self.globals.borrow().values.get(func_name).cloned();
+                        if let Some(v) = found {
+                            Environment::define(&self.env, func_name.clone(), v);
+                        }
                     } else {
                         let full_name = format!("{}.{}", module, func_name);
                         let stub_name = full_name.clone();
@@ -947,14 +1130,17 @@ impl Interpreter {
                             }),
                         );
                     }
-                } else if module == "json" {
-                    Environment::define(&self.env, module.clone(), json_module_value());
-                } else if module == "esp32" {
-                    Environment::define(&self.env, module.clone(), esp32_module_value());
-                } else if module == "ai" {
-                    Environment::define(&self.env, module.clone(), ai_module_value());
                 } else {
-                    Environment::define(&self.env, module.clone(), Value::Module(module.clone()));
+                    let value = match module.as_str() {
+                        "json" => json_module_value(),
+                        "esp32" => esp32_module_value(),
+                        "ai" => ai_module_value(),
+                        "math" | "string" | "list" | "dict" | "fs" | "sys" | "time" => {
+                            stdlib_module_value(module, &self.globals)
+                        }
+                        _ => Value::Module(module.clone()),
+                    };
+                    Environment::define(&self.env, module.clone(), value);
                 }
                 let _ = (line, col);
                 Ok(())
@@ -974,6 +1160,110 @@ impl Interpreter {
         }
         self.env = previous;
         result
+    }
+
+    fn execute_import(
+        &mut self,
+        path: &str,
+        alias: Option<&str>,
+        selector: Option<&str>,
+        line: usize,
+        col: usize,
+    ) -> Result<(), Signal> {
+        if self.module_depth >= 16 {
+            return Err(Signal::Error(RuntimeError::new(
+                "module import depth exceeded (possible cycle)",
+                line,
+                col,
+            )));
+        }
+        let resolved = {
+            let p = Path::new(path);
+            if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                match &self.script_dir {
+                    Some(dir) => dir.join(p),
+                    None => p.to_path_buf(),
+                }
+            }
+        };
+        let source = fs::read_to_string(&resolved).map_err(|e| {
+            Signal::Error(RuntimeError::new(
+                format!("use '{}': {}", path, e),
+                line,
+                col,
+            ))
+        })?;
+        let tokens = crate::lexer::Lexer::new(&source).tokenize().map_err(|e| {
+            Signal::Error(RuntimeError::new(
+                format!("use '{}': {}", path, e),
+                line,
+                col,
+            ))
+        })?;
+        let program = crate::parser::Parser::new(tokens).parse().map_err(|e| {
+            Signal::Error(RuntimeError::new(
+                format!("use '{}': {}", path, e),
+                line,
+                col,
+            ))
+        })?;
+
+        let child = Environment::new(Some(self.globals.clone()));
+        let prev_env = self.env.clone();
+        let prev_dir = self.script_dir.clone();
+        self.script_dir = resolved.parent().map(|p| p.to_path_buf());
+        self.module_depth += 1;
+        let result = self.execute_block(&program, child.clone());
+        self.module_depth -= 1;
+        self.script_dir = prev_dir;
+        self.env = prev_env;
+        result?;
+
+        let entries = child.borrow().snapshot();
+        if let Some(name) = alias {
+            Environment::define(
+                &self.env,
+                name.to_string(),
+                Value::Dict(Rc::new(RefCell::new(entries))),
+            );
+        } else if let Some(symbol) = selector {
+            let found = entries
+                .into_iter()
+                .find(|(k, _)| k == symbol)
+                .map(|(_, v)| v);
+            match found {
+                Some(v) => Environment::define(&self.env, symbol.to_string(), v),
+                None => {
+                    return Err(Signal::Error(RuntimeError::new(
+                        format!("use '{}' has no symbol '{}'", path, symbol),
+                        line,
+                        col,
+                    )));
+                }
+            }
+        } else {
+            let stem = resolved
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("module");
+            let mut name: String = stem
+                .chars()
+                .map(|c| {
+                    if c.is_alphanumeric() || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            if name.is_empty() || name.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                name.insert(0, '_');
+            }
+            Environment::define(&self.env, name, Value::Dict(Rc::new(RefCell::new(entries))));
+        }
+        Ok(())
     }
 
     fn eval_expr(&mut self, expr: &Expr) -> Result<Value, Signal> {
@@ -1776,6 +2066,60 @@ fn ai_module_value() -> Value {
         "chat".to_string(),
         Value::Native(module_member_native("ai", "chat").unwrap()),
     )])))
+}
+
+fn stdlib_members(module: &str) -> &'static [&'static str] {
+    match module {
+        "math" => &[
+            "abs", "min", "max", "floor", "ceil", "sqrt", "round", "pow", "clamp", "random", "sum",
+        ],
+        "string" => &[
+            "len",
+            "trim",
+            "upper",
+            "lower",
+            "split",
+            "join",
+            "replace",
+            "contains",
+            "starts_with",
+            "ends_with",
+            "reverse",
+            "index_of",
+            "slice",
+        ],
+        "list" => &[
+            "len", "range", "sort", "reverse", "sum", "index_of", "slice", "contains", "map",
+            "filter", "reduce",
+        ],
+        "dict" => &["len", "keys", "values", "has", "delete", "get"],
+        "fs" => &[
+            "read_file",
+            "write_file",
+            "append_file",
+            "file_exists",
+            "remove_file",
+            "list_dir",
+        ],
+        "sys" => &["args", "env", "exit", "assert", "type"],
+        "time" => &["clock", "now", "delta_time", "sleep", "millis"],
+        _ => &[],
+    }
+}
+
+fn stdlib_module_value(module: &str, globals: &EnvRef) -> Value {
+    let members = stdlib_members(module);
+    let globals = globals.borrow();
+    let entries = members
+        .iter()
+        .filter_map(|name| {
+            globals
+                .values
+                .get(*name)
+                .map(|v| ((*name).to_string(), v.clone()))
+        })
+        .collect();
+    Value::Dict(Rc::new(RefCell::new(entries)))
 }
 
 fn module_member_native(module: &str, name: &str) -> Option<NativeFn> {

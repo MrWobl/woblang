@@ -78,6 +78,30 @@ impl Parser {
 
     fn use_statement(&mut self) -> Result<Stmt, ParseError> {
         let kw = self.previous().clone();
+        if self.check(TokenKindDiscriminant::String) {
+            let path_tok = self.advance().clone();
+            let path = match &path_tok.kind {
+                TokenKind::String(s) => s.clone(),
+                _ => unreachable!(),
+            };
+            let mut alias = None;
+            let mut selector = None;
+            if self.match_kind(&[TokenKindDiscriminant::As]) {
+                let name = self.consume_ident("Expected alias name after 'as'")?;
+                alias = Some(name_tok_ident(&name));
+            } else if self.match_kind(&[TokenKindDiscriminant::RShift]) {
+                let func = self.consume_ident("Expected symbol name after '>>'")?;
+                selector = Some(name_tok_ident(&func));
+            }
+            self.consume_statement_end()?;
+            return Ok(Stmt::Import {
+                path,
+                alias,
+                selector,
+                line: kw.line,
+                col: kw.col,
+            });
+        }
         let module_tok = self.consume_ident("Expected module name after 'use'")?;
         let module = name_tok_ident(&module_tok);
         let selector = if self.match_kind(&[TokenKindDiscriminant::RShift]) {
@@ -116,6 +140,12 @@ impl Parser {
         }
         if self.match_kind(&[TokenKindDiscriminant::Continue]) {
             return self.continue_statement();
+        }
+        if self.match_kind(&[TokenKindDiscriminant::Try]) {
+            return self.try_statement();
+        }
+        if self.match_kind(&[TokenKindDiscriminant::Throw]) {
+            return self.throw_statement();
         }
         // Default assignment: IDENT '?=' expr (assign only if nil/undefined)
         if self.check(TokenKindDiscriminant::Ident)
@@ -252,6 +282,40 @@ impl Parser {
         let kw = self.previous().clone();
         self.consume_statement_end()?;
         Ok(Stmt::Continue {
+            line: kw.line,
+            col: kw.col,
+        })
+    }
+
+    fn try_statement(&mut self) -> Result<Stmt, ParseError> {
+        let kw = self.previous().clone();
+        let body = self.block_statement()?;
+        self.skip_newlines();
+        self.consume(
+            TokenKindDiscriminant::Catch,
+            "Expected 'catch' after 'try' block",
+        )?;
+        let catch_name = if self.check(TokenKindDiscriminant::Ident) {
+            Some(name_tok_ident(self.advance()))
+        } else {
+            None
+        };
+        let catch_body = self.block_statement()?;
+        Ok(Stmt::Try {
+            body,
+            catch_name,
+            catch_body,
+            line: kw.line,
+            col: kw.col,
+        })
+    }
+
+    fn throw_statement(&mut self) -> Result<Stmt, ParseError> {
+        let kw = self.previous().clone();
+        let expr = self.expression()?;
+        self.consume_statement_end()?;
+        Ok(Stmt::Throw {
+            expr,
             line: kw.line,
             col: kw.col,
         })
@@ -1030,6 +1094,9 @@ enum TokenKindDiscriminant {
     For,
     In,
     As,
+    Try,
+    Catch,
+    Throw,
     Plus,
     Minus,
     Star,
@@ -1084,6 +1151,9 @@ fn discriminant_of(kind: &TokenKind) -> TokenKindDiscriminant {
         TokenKind::For => TokenKindDiscriminant::For,
         TokenKind::In => TokenKindDiscriminant::In,
         TokenKind::As => TokenKindDiscriminant::As,
+        TokenKind::Try => TokenKindDiscriminant::Try,
+        TokenKind::Catch => TokenKindDiscriminant::Catch,
+        TokenKind::Throw => TokenKindDiscriminant::Throw,
         TokenKind::Plus => TokenKindDiscriminant::Plus,
         TokenKind::Minus => TokenKindDiscriminant::Minus,
         TokenKind::Star => TokenKindDiscriminant::Star,

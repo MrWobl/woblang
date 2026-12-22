@@ -455,3 +455,44 @@ fn exit_native_sets_code() {
     let out = run_source("exit(7)\n");
     assert_eq!(out.status.code(), Some(7));
 }
+
+#[test]
+fn v1_stdlib_modules_work() {
+    let out = run_file("examples/v1_stdlib.wbl");
+    assert_ok(&out);
+    assert_eq!(
+        stdout(&out),
+        "4\n256\n10\nWOB\ntrue\n[3, 2, 1]\n10\ntrue\nfallback\ntrue\nnumber\ntrue\n4\n"
+    );
+}
+
+#[test]
+fn v1_try_catch_throw_work() {
+    let out = run_file("examples/v1_errors.wbl");
+    assert_ok(&out);
+    assert_eq!(
+        stdout(&out),
+        "caught: something broke\ndiv: caught\nassert: caught\nafter\n"
+    );
+}
+
+#[test]
+fn v1_file_module_imports_work() {
+    let out = run_file("examples/v1_import.wbl");
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "25\n3\nhi bo\n16\n");
+}
+
+#[test]
+fn v1_try_without_error_skips_catch() {
+    let out = run_source("try {\n  say \"ok\"\n} catch e {\n  say \"bad\"\n}\n");
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "ok\n");
+}
+
+#[test]
+fn v1_soft_error_semantics_unchanged() {
+    let out = run_source("x = (1 / 0)?\nsay x\n");
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "nil\n");
+}

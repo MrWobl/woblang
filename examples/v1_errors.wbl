@@ -1,0 +1,21 @@
+* Обработка ошибок: try / catch / throw (v1)
+
+try {
+    throw "something broke"
+} catch e {
+    say "caught: " + e
+}
+
+try {
+    say 10 / 0
+} catch err {
+    say "div: caught"
+}
+
+try {
+    assert(false, "bad")
+} catch err {
+    say "assert: caught"
+}
+
+say "after"

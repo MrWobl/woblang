@@ -71,7 +71,7 @@ pub fn main() {
 fn print_help() {
     println!(
         "{}",
-        format!("Woblang {} (Rust, v0.5)", env!("CARGO_PKG_VERSION"))
+        format!("Woblang {} (Rust, v1.0)", env!("CARGO_PKG_VERSION"))
             .green()
             .bold()
     );
@@ -110,7 +110,11 @@ fn run_file(path: &str, script_args: &[String]) -> Result<(), i32> {
         1
     })?;
 
-    let mut interp = Interpreter::with_script_args(script_args.to_vec());
+    let script_dir = std::path::Path::new(path)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.to_path_buf());
+    let mut interp = Interpreter::with_script_context(script_args.to_vec(), script_dir);
     interp.interpret(&program).map_err(|e| {
         print_error(format!("{}: {}", path, e));
         1
@@ -249,6 +253,9 @@ fn token_name(kind: &TokenKind) -> &'static str {
         For => "FOR",
         In => "IN",
         As => "AS",
+        Try => "TRY",
+        Catch => "CATCH",
+        Throw => "THROW",
         Plus => "PLUS",
         Minus => "MINUS",
         Star => "STAR",

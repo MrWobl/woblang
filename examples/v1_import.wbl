@@ -1,0 +1,11 @@
+* Импорт файловых модулей (v1)
+
+use "v1_lib.wbl"
+say v1_lib.square(5)
+say v1_lib.PI
+
+use "v1_lib.wbl" as m
+say m.greet("bo")
+
+use "v1_lib.wbl" >> square
+say square(4)

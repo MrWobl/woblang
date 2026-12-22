@@ -1,4 +1,4 @@
-# Установка Woblang v0.5.0
+# Установка Woblang v1.0.0
 
 Полный гайд: от готового релиза (без Rust) или из исходников, PATH, ассоциация `.wbl`, подсветка в VS Code и проверка результата.
 
@@ -50,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/MrWobl/woblang/main/bootstrap/insta
 
 Скрипт скачает релиз в `~/.local/share/woblang` и сделает симлинки в `~/.local/bin`.
 
-> Примечание: релизные архивы появляются после публикации тега (`v0.5.0` и т.д.) на GitHub Releases. Пока релиза нет — используйте разделы ниже (архив вручную или сборка из исходников).
+> Примечание: релизные архивы появляются после публикации тега (`v1.0.0` и т.д.) на GitHub Releases. Пока релиза нет — используйте разделы ниже (архив вручную или сборка из исходников).
 
 ---
 
@@ -153,14 +153,14 @@ bash install_vscode.sh      # Linux/macOS
 
 ```bash
 npx --yes @vscode/vsce package
-code --install-extension woblang-language-0.5.0.vsix --force
+code --install-extension woblang-language-1.0.0.vsix --force
 ```
 
 Проверка и активация:
 
 ```powershell
 code --list-extensions --show-versions | Select-String woblang
-# mrwobl.woblang-language@0.5.0
+# mrwobl.woblang-language@1.0.0
 ```
 
 В VS Code: `Ctrl+Shift+P` → `Developer: Reload Window`. Откройте любой `.wbl` — подсветка ключевых слов, строк, чисел, встроенных функций и комментариев.
@@ -176,7 +176,7 @@ code --list-extensions --show-versions | Select-String woblang
 ## 7. Чек-лист проверки установки
 
 ```powershell
-wo version                        # woblang 0.5.0
+wo version                        # woblang 1.0.0
 where.exe wo                      # ...\woblang\bin\wo.exe
 wo run examples\hello.wbl
 wo check examples\hello.wbl

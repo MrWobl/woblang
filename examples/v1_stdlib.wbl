@@ -1,0 +1,25 @@
+* Пространства имён стандартной библиотеки (v1)
+
+use math
+use string
+use list
+use dict
+use fs
+use sys
+use time
+
+say math.round(3.6)
+say math.pow(2, 8)
+say math.clamp(15, 0, 10)
+say string.upper("wob")
+say string.starts_with("woblang", "wo")
+say list.reverse([1, 2, 3])
+say list.sum([1, 2, 3, 4])
+say dict.has({"a": 1}, "a")
+say dict.get({"a": 1}, "b", "fallback")
+say fs.file_exists("examples/v1_stdlib.wbl")
+say sys.type(42)
+say time.clock() > 0
+
+use math >> sqrt
+say sqrt(16)

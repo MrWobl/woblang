@@ -24,6 +24,9 @@ pub enum TokenKind {
     For,
     In,
     As,
+    Try,
+    Catch,
+    Throw,
 
     // Operators
     Plus,
@@ -342,6 +345,9 @@ impl Lexer {
             "for" => TokenKind::For,
             "in" => TokenKind::In,
             "as" => TokenKind::As,
+            "try" => TokenKind::Try,
+            "catch" => TokenKind::Catch,
+            "throw" => TokenKind::Throw,
             _ => TokenKind::Ident(text.clone()),
         };
         self.make_token(kind)
@@ -505,11 +511,20 @@ pub fn is_builtin_name(name: &str) -> bool {
             | "ends_with"
             | "reverse"
             | "sum"
+            | "index_of"
+            | "slice"
+            | "has"
+            | "delete"
+            | "get"
             | "type"
             | "keys"
             | "values"
             | "read_file"
             | "write_file"
+            | "append_file"
+            | "file_exists"
+            | "remove_file"
+            | "list_dir"
             | "sleep"
             | "now"
             | "delta_time"
@@ -526,6 +541,16 @@ pub fn is_builtin_name(name: &str) -> bool {
             | "analog_read"
             | "analog_write"
             | "ai_chat"
+            | "json"
+            | "esp32"
+            | "ai"
+            | "math"
+            | "string"
+            | "list"
+            | "dict"
+            | "fs"
+            | "sys"
+            | "time"
     )
 }
 

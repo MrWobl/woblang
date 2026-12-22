@@ -30,11 +30,11 @@
     },
     "keywords": {
       "name": "keyword.woblang",
-      "match": "\\b(say|do|if|else|while|for|use|return|and|or|not|as|in|break|continue|true|false|nil)\\b"
+      "match": "\\b(say|do|if|else|while|for|use|return|and|or|not|as|in|break|continue|true|false|nil|try|catch|throw)\\b"
     },
     "builtins": {
       "name": "support.function.woblang",
-      "match": "\\b(random|read_file|write_file|sleep|abs|min|max|floor|ceil|sqrt|split|join|replace|contains|type|keys|values|read|len|clock|now|delta_time|millis|pin_mode|digital_write|digital_read|analog_read|analog_write|ai_chat|esp32|ai|json|json_parse|json_stringify|map|filter|reduce|trim|upper|lower)\\b"
+      "match": "\\b(random|read_file|write_file|append_file|file_exists|remove_file|list_dir|sleep|abs|min|max|floor|ceil|sqrt|round|pow|clamp|sum|split|join|replace|contains|starts_with|ends_with|reverse|index_of|slice|type|keys|values|has|delete|get|read|len|clock|now|delta_time|millis|pin_mode|digital_write|digital_read|analog_read|analog_write|ai_chat|esp32|ai|json|json_parse|json_stringify|map|filter|reduce|trim|upper|lower|range|args|env|exit|assert|math|string|list|dict|fs|sys|time)\\b"
     },
     "numbers": {
       "name": "constant.numeric.woblang",

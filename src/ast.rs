@@ -224,10 +224,32 @@ pub enum Stmt {
         line: usize,
         col: usize,
     },
-    /// `use http` or `use json >> parse` (v0.2 stubs).
+    /// `use http` or `use json >> parse` (v0.2 stubs and stdlib modules).
     Use {
         module: String,
         selector: Option<String>,
+        line: usize,
+        col: usize,
+    },
+    /// `use "lib.wbl"`, `use "lib.wbl" as alias`, `use "lib.wbl" >> name` (v1 modules).
+    Import {
+        path: String,
+        alias: Option<String>,
+        selector: Option<String>,
+        line: usize,
+        col: usize,
+    },
+    /// `try { ... } catch [err] { ... }` (v1).
+    Try {
+        body: Vec<Stmt>,
+        catch_name: Option<String>,
+        catch_body: Vec<Stmt>,
+        line: usize,
+        col: usize,
+    },
+    /// `throw expr` (v1).
+    Throw {
+        expr: Expr,
         line: usize,
         col: usize,
     },

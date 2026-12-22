@@ -1,8 +1,8 @@
-# Документация языка Woblang (v0.5)
+# Документация языка Woblang (v1.0)
 
 Woblang — небольшой скриптовый язык с читаемым синтаксисом. Основная реализация — **Rust-интерпретатор** (`cargo run -- ...`).
 
-> Статус: **v0.5**. Включает синтаксис v0.2/v0.3/v0.4, мягкие ошибки `?` / `?=`, game-ready builtins, ESP32-симуляцию и AI/LLM-нативы.
+> Статус: **v1.0**. Включает синтаксис v0.2/v0.3/v0.4/v0.5, мягкие ошибки `?` / `?=`, модули, стандартную библиотеку, `try`/`catch`, ESP32-симуляцию и AI/LLM-нативы.
 > Старые конструкции v0.1 (`print`, `input`, `def`, `import`, `push(...)`, `str(...)`, `num(...)`, а также комментарии `#` и `//`) не являются допустимым синтаксисом.
 
 ## Содержание
@@ -22,11 +22,13 @@ Woblang — небольшой скриптовый язык с читаемым
 - [Словари](#словари)
 - [Конвейер `|>`](#конвейер-)
 - [Подключения `use`](#подключения-use)
+- [Обработка ошибок `try` / `catch` / `throw`](#обработка-ошибок-try--catch--throw)
 - [JSON-сохранения](#json-сохранения)
 - [Встроенные функции](#встроенные-функции)
 - [Ошибки](#ошибки)
 - [CLI и REPL](#cli-и-repl)
-- [Что не входит в v0.5](#что-не-входит-в-v05)
+- [Что нового в v1.0](#что-нового-в-v10)
+- [Что не входит в v1.0](#что-не-входит-в-v10)
 - [Примеры](#примеры)
 
 ---
@@ -344,8 +346,34 @@ use http
 use json >> parse
 ```
 
-`use http` остаётся заглушкой. `json` в v0.5 реален: `use json` создаёт словарь с
+`use http` остаётся заглушкой. `json` реален: `use json` создаёт словарь с
 `parse` и `stringify`, а `use json >> parse` привязывает функцию `parse`.
+
+В v1.0 добавлены:
+
+- **Модули стандартной библиотеки**: `use math`, `string`, `list`, `dict`, `fs`, `sys`, `time` (и `use math >> sqrt`). Каждый модуль — словарь с соответствующими функциями: `math.pow(2, 8)`, `string.upper("wob")`, `fs.read_file(...)`, `sys.args()` и т. д.
+- **Импорт файлов**: `use "lib.wbl"` загружает другой `.wbl`-файл relative к текущему скрипту и привязывает его экспорты под именем файла (`lib.add(1, 2)`). `use "lib.wbl" as m` задаёт псевдоним, `use "lib.wbl" >> add` привязывает одну функцию. Экспортируются все имена, определённые в файле; циклические импорты ограничиваются глубиной 16.
+
+```wbl
+use "v1_lib.wbl" as m
+say m.square(5)
+use "v1_lib.wbl" >> square
+say square(4)
+```
+
+---
+
+## Обработка ошибок `try` / `catch` / `throw`
+
+```wbl
+try {
+    throw "something broke"
+} catch e {
+    say "caught: " + e
+}
+```
+
+`throw expr` создаёт runtime-ошибку с текстом `expr`. `catch` перехватывает её; после `catch` можно указать имя переменной (`catch e`), в которую попадёт сообщение ошибки, или обойтись без имени. `try` не влияет на `return`, `break` и `continue`. Мягкие ошибки `?` / `?=` работают независимо и превращают ошибку в `nil`.
 
 ---
 
@@ -401,6 +429,8 @@ say data.hp
 | `range(end)` / `range(start, end)` / `range(start, end, step)` | список чисел (шаг может быть отрицательным) |
 | `sort(list)` | отсортированная копия списка |
 | `reverse(list)` / `reverse(str)` | перевёрнутая копия списка или строки |
+| `index_of(str, sub)` / `index_of(list, value)` | индекс первого вхождения или `nil` |
+| `slice(list_or_str, start, end?)` | срез (отрицательные индексы отсчитываются с конца) |
 | `sum(list)` | сумма чисел списка |
 | `trim(str)` | убрать пробелы по краям |
 | `upper(str)` / `lower(str)` | регистр строки |
@@ -418,7 +448,12 @@ say data.hp
 | `assert(cond, message?)` | проверить условие, иначе runtime-ошибка |
 | `type(value)` | `"number"`, `"string"`, `"bool"`, `"nil"`, `"list"`, `"dict"`, `"module"` или `"function"` |
 | `keys(dict)` / `values(dict)` | список ключей / значений словаря |
+| `has(dict, key)` / `has(list, value)` / `has(str, sub)` | проверка наличия |
+| `get(dict, key, default?)` | значение по ключу или `default` (`nil`) |
+| `delete(dict, key)` | удалить ключ, вернуть `true`/`false` |
 | `read_file(path)` / `write_file(path, content)` | чтение/запись UTF-8-файла |
+| `append_file(path, content)` | дописать в конец файла |
+| `file_exists(path)` / `remove_file(path)` / `list_dir(path)` | проверка, удаление, список имён в каталоге |
 | `json.stringify(value)` | компактная JSON-строка (также `json_stringify(value)`) |
 | `json.parse(str)` | разбор JSON в значения Woblang (также `json_parse(str)`) |
 | `map(list, fn)` | новый список с применением `fn` к каждому элементу |
@@ -449,24 +484,35 @@ say "a,b,c" |> split(",")
 examples/bad.wbl: [line 3, col 9] Undefined variable 'x'
 ```
 
-Runtime-ошибки можно перехватить через `expr?` (вернёт `nil`).
+Runtime-ошибки можно перехватить через `expr?` (вернёт `nil`) или блоком `try { ... } catch [name] { ... }`.
 
 ---
 
 ## CLI и REPL
 
 ```bash
-woblang <file.wbl>
-woblang --check <file>
-woblang --ast <file>
-woblang --tokens <file>
-woblang --version
-woblang --help
+wo <file.wbl> [args...]          # или woblang <file.wbl> [args...]
+wo run <file.wbl> [args...]
+wo check <file.wbl>              # --check
+wo ast <file.wbl>                # --ast
+wo tokens <file.wbl>             # --tokens
+wo version                       # --version
+wo help                          # --help
 ```
+
+Аргументы после имени файла доступны внутри скрипта через `args()` (список строк).
 
 `woblang` без аргументов запускает REPL. Ошибки выводятся красным, предупреждения об использовании — жёлтым, успешные сообщения — зелёным; в `--tokens` ключевые слова, строки, числа, встроенные функции и комментарии выделяются цветом.
 
 ---
+
+## Что нового в v1.0
+
+- Файловые модули: `use "lib.wbl"`, `use "lib.wbl" as alias`, `use "lib.wbl" >> symbol`.
+- Стандартная библиотека: `use math`, `string`, `list`, `dict`, `fs`, `sys`, `time`.
+- `try` / `catch [e]` / `throw` — полноценная обработка runtime-ошибок (мягкие ошибки `?` / `?=` сохранены).
+- Расширенные builtins: `range(start, end, step)`, `round`, `pow`, `clamp`, `starts_with`, `ends_with`, `reverse`, `sum`, `index_of`, `slice`, `has`, `delete`, `get`, `append_file`, `file_exists`, `remove_file`, `list_dir`, `args`, `env`, `exit`, `assert`.
+- Аргументы скрипта в CLI: `wo run script.wbl arg1 arg2`.
 
 ## Что нового в v0.5
 
@@ -476,11 +522,11 @@ woblang --help
 
 ---
 
-## Что не входит в v0.5
+## Что не входит в v1.0
 
 - реальная прошивка/запуск на ESP32 железе (сейчас `esp32` — локальный симулятор)
-- реальный модульный резолвер файлов, стандартная библиотека, `try`/`catch` — планируется в v1.0
-- байткод-VM (`--vm`, `--disasm`), отладка статической типизации
+- `use http` остаётся заглушкой
+- байткод-VM (`--vm`, `--disasm`), отладка статической типизации, LSP/formatter
 
 ---
 
@@ -494,6 +540,7 @@ woblang --help
 - `random_test.wbl`, `file_test.wbl`, `math_test.wbl`, `string_test.wbl`
 - `util_test.wbl`, `json_test.wbl`, `functional_test.wbl`, `time_test.wbl` — примеры v0.4
 - `esp32_test.wbl`, `ai_test.wbl`, `v05_esp32_ai.wbl` — примеры v0.5
+- `v06_builtins.wbl`, `v1_stdlib.wbl`, `v1_errors.wbl`, `v1_lib.wbl`, `v1_import.wbl` — примеры v1.0
 
 ```bash
 cargo fmt --all -- --check

@@ -3,9 +3,9 @@
 Архив релиза — это **«папка языка» для пользователя** (без исходников Rust). Исходники живут в репозитории.
 
 Имена архивов (собираются CI по тегу `v*`):
-- `woblang-v0.5.0-x86_64-pc-windows-msvc.zip`
-- `woblang-v0.5.0-x86_64-unknown-linux-gnu.tar.gz`
-- `woblang-v0.5.0-x86_64-apple-darwin.tar.gz`
+- `woblang-v1.0.0-x86_64-pc-windows-msvc.zip`
+- `woblang-v1.0.0-x86_64-unknown-linux-gnu.tar.gz`
+- `woblang-v1.0.0-x86_64-apple-darwin.tar.gz`
 
 ```text
 woblang/                        # <- это и есть "папка самого языка" (пользовательская)
@@ -43,7 +43,7 @@ Copy-Item docs "$stage/docs" -Recurse
 Copy-Item install_windows.ps1, uninstall_windows.ps1, install_vscode.ps1, install_vscode.sh, README.txt $stage/
 Copy-Item package.json, language-configuration.json $stage/
 Copy-Item syntaxes "$stage/syntaxes" -Recurse
-Compress-Archive -Path $stage -DestinationPath release/woblang-v0.5.0-windows-x86_64.zip -Force
+Compress-Archive -Path $stage -DestinationPath release/woblang-v1.0.0-windows-x86_64.zip -Force
 ```
 
 `icons/woblang.ico` is committed to the repository and is copied into the archive.

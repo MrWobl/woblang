@@ -1,9 +1,10 @@
-# Woblang Syntax (v0.5)
+# Woblang Syntax (v1.0)
 
 This document describes the syntax implemented by the Rust interpreter in this repository.
 
 > v0.2 replaced v0.1. v0.3 added soft errors. v0.4 added game-ready builtins and tooling.
 > v0.5 adds ESP32 simulation and AI/LLM natives.
+> v1.0 adds file modules, standard library namespaces and `try`/`catch`/`throw`.
 > The old v0.1 forms (`print`, `input`, `def`, `import`, `push(...)`, `str(...)`, `num(...)`,
 > `#` and `//` comments) are not valid syntax.
 
@@ -297,6 +298,35 @@ binding. `http` is still a stub: the binding exists, but calling it fails.
 global dict members and through `use json` / `use json >> name`.
 `esp32` and `ai` are real module bindings in v0.5 (simulation / configurable LLM client).
 
+### v1.0 modules
+
+```wbl
+use math                    * namespace dict with math functions
+say math.pow(2, 8)
+use math >> sqrt            * bind a single function
+say sqrt(16)
+
+use "lib.wbl"               * load relative .wbl file as 'lib' dict
+use "lib.wbl" as helper     * explicit alias
+use "lib.wbl" >> square     * import one symbol
+```
+
+Standard library namespaces: `math`, `string`, `list`, `dict`, `fs`, `sys`, `time`.
+Cyclic file imports are limited to a depth of 16.
+
+### v1.0 error handling
+
+```wbl
+try {
+    throw "something broke"
+} catch e {
+    say "caught: " + e
+}
+```
+
+`catch` may omit the variable name. `try` catches runtime errors only; `return`,
+`break` and `continue` propagate normally.
+
 ## JSON saves
 
 ```wbl
@@ -325,6 +355,8 @@ become Woblang numbers. Functions/modules cannot be serialized.
 | `range(end)` / `range(start, end)` / `range(start, end, step)` | list of numbers (negative `step` counts down) |
 | `sort(list)` | new sorted copy of a list |
 | `reverse(list)` / `reverse(str)` | reversed copy of a list or string |
+| `index_of(str, sub)` / `index_of(list, value)` | first index or `nil` |
+| `slice(list_or_str, start, end?)` | slice (negative indices count from the end) |
 | `sum(list)` | sum of numbers in a list |
 | `trim(str)` | new string with leading/trailing whitespace removed |
 | `upper(str)` / `lower(str)` | case-converted copy of a string |
@@ -342,7 +374,12 @@ become Woblang numbers. Functions/modules cannot be serialized.
 | `assert(cond, message?)` | raise a runtime error if `cond` is falsy |
 | `type(value)` | `"number"`, `"string"`, `"bool"`, `"nil"`, `"list"`, `"dict"`, `"module"` or `"function"` |
 | `keys(dict)` / `values(dict)` | list of dict keys / values |
+| `has(dict, key)` / `has(list, value)` / `has(str, sub)` | membership test |
+| `get(dict, key, default?)` | value by key or `default` (`nil`) |
+| `delete(dict, key)` | remove key, returns `true`/`false` |
 | `read_file(path)` / `write_file(path, content)` | read/write UTF-8 text files |
+| `append_file(path, content)` | append to a text file |
+| `file_exists(path)` / `remove_file(path)` / `list_dir(path)` | file checks, removal, directory listing |
 | `json.stringify(value)` | compact JSON string (also `json_stringify(value)`) |
 | `json.parse(str)` | parse JSON into Woblang values (also `json_parse(str)`) |
 | `map(list, fn)` | new list with `fn` applied to each item |
@@ -375,26 +412,29 @@ strings. Parser errors use messages such as `Expected ')' after arguments`.
 Runtime errors include division by zero, type errors, index out of range and
 calls to unimplemented `use` stubs.
 
-Use `expr?` to convert a runtime error into `nil` when a soft fallback is desired.
+Use `expr?` to convert a runtime error into `nil` when a soft fallback is desired,
+or `try { ... } catch [e] { ... }` to handle runtime errors explicitly.
 
 ## CLI
 
 ```bash
-woblang <file.wbl>       # run a file
-woblang --check <file>   # parse only
-woblang --ast <file>     # print the AST
-woblang --tokens <file>  # print tokens
-woblang --version
-woblang --help
+wo <file.wbl> [args...]          # or woblang <file.wbl> [args...]
+wo run <file.wbl> [args...]
+wo check <file.wbl>              # --check
+wo ast <file.wbl>                # --ast
+wo tokens <file.wbl>             # --tokens
+wo version                       # --version
+wo help                          # --help
 ```
 
-Running `woblang` without arguments starts the REPL. It supports multi-line
+Arguments after the script filename are exposed to the script via `args()`.
+Running `wo` without arguments starts the REPL. It supports multi-line
 blocks and prints the value of a single expression statement. CLI output is
 colored: errors are red/bold, usage hints are yellow, success messages are green,
 and `--tokens` colors keywords, strings, numbers, builtins and comments.
 
-## Not in v0.5
+## Not in v1.0
 
 - Real ESP32 hardware flashing/runtime binding (the current `esp32` module is a local simulator)
-- real modules, standard library, `try`/`catch` — planned for v1.0
-- bytecode VM flags (`--vm`, `--disasm`), static typing
+- `use http` remains a stub
+- bytecode VM flags (`--vm`, `--disasm`), static typing, LSP/formatter

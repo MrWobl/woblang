@@ -1,0 +1,11 @@
+* Вспомогательный модуль для примера импорта
+
+PI = 3
+
+do square(n) {
+    return n * n
+}
+
+do greet(name) {
+    return "hi " + name
+}

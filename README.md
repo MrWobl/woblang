@@ -2,7 +2,7 @@
 
 **Woblang** — небольшой язык программирования с простым синтаксисом. Основная реализация — на **Rust**; Python-прототип остаётся только как референс в `bootstrap/python/`.
 
-> Текущая версия: **v0.5** (v0.4 + ESP32-симуляция + AI/LLM-нативы).
+> Текущая версия: **v1.0** (модули, стандартная библиотека, `try`/`catch`, расширенные builtins).
 
 Установка: [INSTALL.md](INSTALL.md). Готовые бинарники — в Releases (Rust не нужен). Сборка из исходников: `cargo build --release`.
 
@@ -62,6 +62,31 @@ say nums[10]?        * nil
 say ("nope" as num)? * nil
 ```
 
+## Что нового в v1.0
+
+```wbl
+* файловые модули
+use "v1_lib.wbl"
+say v1_lib.square(5)
+use "v1_lib.wbl" as m
+use "v1_lib.wbl" >> square
+
+* пространства имён стандартной библиотеки
+use math
+say math.pow(2, 8)
+say string.upper("wob")
+say list.reverse([1, 2, 3])
+
+* обработка ошибок
+try {
+    throw "something broke"
+} catch e {
+    say "caught: " + e
+}
+```
+
+Добавлено: `try` / `catch` / `throw`, импорт `.wbl`-файлов через `use "..."`, модули `math` / `string` / `list` / `dict` / `fs` / `sys` / `time`, а также `index_of`, `slice`, `has`, `delete`, `get`, `append_file`, `file_exists`, `remove_file`, `list_dir` и аргументы скрипта через `wo run script.wbl arg1 arg2` (`args()`).
+
 ## Что нового в v0.5
 
 ```wbl
@@ -101,7 +126,7 @@ say now() - start
 
 ## Статус
 
-🚧 **Фаза 5 (v0.5)** — ESP32-симуляция и AI/LLM-нативы на **Rust** (крупное обновление).
+✅ **Фаза 6 (v1.0)** — модули, стандартная библиотека, `try`/`catch` на **Rust**.
 
 Работает:
 
@@ -115,6 +140,8 @@ say now() - start
 - `as string` / `as num`
 - доступ к полям словаря `.key` и `["key"]`
 - `use http` как заглушка; `json.stringify` / `json.parse` и `use json >> parse` работают
+- импорт файловых модулей `use "lib.wbl"` (`as alias`, `>> symbol`) и пространства имён `math` / `string` / `list` / `dict` / `fs` / `sys` / `time`
+- `try` / `catch [name]` / `throw` для обработки ошибок (мягкие ошибки `?` / `?=` сохранены)
 - мягкие ошибки: `expr?` возвращает `nil` при runtime-ошибке; `name ?= expr` задаёт значение по умолчанию, если переменной нет или она `nil`
 - встроенные функции: `random`, `read_file` / `write_file`, `sleep`, `abs` / `min` / `max` / `floor` / `ceil` / `sqrt` / `round` / `pow` / `clamp`, `split` / `join` / `replace` / `contains` / `starts_with` / `ends_with` / `reverse` / `sum`, `type` / `keys` / `values`, `map` / `filter` / `reduce`, `args` / `env` / `exit` / `assert`, `delta_time` / `now`
 - цветной CLI-вывод (ошибки, токены, `--check`, `--version`)
@@ -134,8 +161,8 @@ Python-прототип сохранён в `bootstrap/python/` как рефе�
 | 2 | v0.2 | Current syntax: `say/read/do/use`, pipelines, dicts, casts, `*`-comments |
 | 3 | v0.3 | Мягкие ошибки `?` и `?=` |
 | 4 | v0.4 | Game-ready builtins, цветной CLI, VS Code-подсветка, release-скрипты |
-| 5 | v0.5 | ESP32-симуляция + AI/LLM-нативы (текущая) |
-| 6 | v1.0 | Модули, стандартная библиотека, `try`/`catch` |
+| 5 | v0.5 | ESP32-симуляция + AI/LLM-нативы |
+| 6 | v1.0 | Модули, стандартная библиотека, `try`/`catch` (текущая) |
 | — | later | Байткод/C/LLVM-бэкенды и тулинг (LSP, formatter, debugger) |
 
 ## Запуск (Rust, основной вариант)
@@ -232,7 +259,7 @@ bash install_vscode.sh         # Linux/macOS
 (`Ctrl+Shift+P` → `Developer: Reload Window`). Проверить: `code --list-extensions`.
 
 Ручной вариант: `npx --yes @vscode/vsce package` и
-`code --install-extension woblang-language-0.5.0.vsix`.
+`code --install-extension woblang-language-1.0.0.vsix`.
 
 - Windows: `install_windows.ps1` / `uninstall_windows.ps1` (запускать от администратора).
   Положите `woblang.ico` рядом со скриптом, чтобы назначить иконку `.wbl`.
@@ -258,7 +285,7 @@ python bootstrap/python/woblang.py examples/hello.wbl
 │   ├── lexer.rs           # Лексер (v0.2 + служебные helpers для CLI)
 │   ├── parser.rs          # Парсер (v0.2/v0.3)
 │   ├── ast.rs             # AST-узлы
-│   └── interpreter.rs     # Интерпретатор + builtins v0.4/v0.5
+│   └── interpreter.rs     # Интерпретатор + builtins v0.4/v0.5/v1.0
 ├── tests/                 # Интеграционные тесты (CLI smoke)
 ├── bootstrap/
 │   └── python/            # Python bootstrap-прототип (reference)
