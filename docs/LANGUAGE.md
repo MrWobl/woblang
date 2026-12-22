@@ -398,16 +398,24 @@ say data.hp
 | `delta_time()` | секунды с прошлого вызова (`0` при первом вызове) |
 | `sleep(ms)` | пауза в миллисекундах |
 | `len(x)` | длина строки/списка/словаря |
-| `range(n)` | список `[0, 1, ..., n-1]` |
+| `range(end)` / `range(start, end)` / `range(start, end, step)` | список чисел (шаг может быть отрицательным) |
 | `sort(list)` | отсортированная копия списка |
+| `reverse(list)` / `reverse(str)` | перевёрнутая копия списка или строки |
+| `sum(list)` | сумма чисел списка |
 | `trim(str)` | убрать пробелы по краям |
 | `upper(str)` / `lower(str)` | регистр строки |
+| `starts_with(str, prefix)` / `ends_with(str, suffix)` | проверка префикса / суффикса |
 | `random(min, max)` | случайное число от `min` до `max` включительно |
 | `abs(n)`, `min(a,b)`, `max(a,b)`, `floor(n)`, `ceil(n)`, `sqrt(n)` | математика |
+| `round(n)`, `pow(a,b)`, `clamp(v,lo,hi)` | округление, степень, ограничение диапазона |
 | `split(str, sep)` | список частей; пустой `sep` делит на символы |
 | `join(list, sep)` | строка из значений списка через `sep` |
 | `replace(str, from, to)` | заменить все вхождения `from` на `to` |
 | `contains(str, sub)` / `contains(list, value)` | проверка вхождения |
+| `args()` | аргументы скрипта из командной строки (список строк) |
+| `env(name)` | значение переменной окружения или `nil` |
+| `exit(code?)` | завершить процесс с кодом возврата |
+| `assert(cond, message?)` | проверить условие, иначе runtime-ошибка |
 | `type(value)` | `"number"`, `"string"`, `"bool"`, `"nil"`, `"list"`, `"dict"`, `"module"` или `"function"` |
 | `keys(dict)` / `values(dict)` | список ключей / значений словаря |
 | `read_file(path)` / `write_file(path, content)` | чтение/запись UTF-8-файла |

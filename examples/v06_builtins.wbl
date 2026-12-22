@@ -1,0 +1,28 @@
+*新版 встроенные функции (v0.6)
+
+* range: 1..3 аргумента
+say range(3)
+say range(2, 6)
+say range(6, 0, -2)
+
+* математика
+say round(3.6)
+say pow(2, 8)
+say clamp(15, 0, 10)
+
+* строки
+say starts_with("woblang", "wo")
+say ends_with("woblang", "lang")
+say reverse("abc")
+
+* списки
+say sum([1, 2, 3, 4])
+say reverse([1, 2, 3])
+
+* аргументы скрипта и окружение
+say len(args())
+say env("WOBLANG_TEST_VAR")?
+
+*.assert
+assert(2 + 2 == 4)
+say assert(true, "ok")

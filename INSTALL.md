@@ -221,8 +221,8 @@ wo run hello.wbl
 | Команда | Что делает |
 |---------|------------|
 | `wo` | REPL |
-| `wo run <file.wbl>` | запустить скрипт |
-| `wo <file.wbl>` | то же, коротко |
+| `wo run <file.wbl> [args...]` | запустить скрипт (аргументы доступны через `args()`) |
+| `wo <file.wbl> [args...]` | то же, коротко |
 | `wo check <file.wbl>` | только проверка синтаксиса |
 | `wo ast <file.wbl>` | дамп AST |
 | `wo tokens <file.wbl>` | список токенов с подсветкой |

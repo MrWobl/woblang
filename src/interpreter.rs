@@ -219,6 +219,7 @@ pub struct Interpreter {
     last_tick: Rc<RefCell<Option<Instant>>>,
     sim_start: Instant,
     pins: Rc<RefCell<HashMap<i64, PinState>>>,
+    script_args: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -230,6 +231,10 @@ struct PinState {
 
 impl Interpreter {
     pub fn new() -> Self {
+        Self::with_script_args(Vec::new())
+    }
+
+    pub fn with_script_args(script_args: Vec<String>) -> Self {
         let globals = Environment::new(None);
         let interp = Self {
             globals: globals.clone(),
@@ -237,6 +242,7 @@ impl Interpreter {
             last_tick: Rc::new(RefCell::new(None)),
             sim_start: Instant::now(),
             pins: Rc::new(RefCell::new(HashMap::new())),
+            script_args,
         };
 
         interp.define_native("say", None, |_i, args, _l, _c| {
@@ -285,23 +291,44 @@ impl Interpreter {
             )),
         });
 
-        interp.define_native("range", Some(1), |_i, args, l, c| {
-            let n = match &args[0] {
-                Value::Number(n) => *n,
-                _ => return Err(RuntimeError::new("range() expects a number", l, c)),
+        interp.define_native("range", None, |_i, args, l, c| {
+            let (start, end, step) = match args.len() {
+                1 => (
+                    0.0,
+                    expect_number(&args[0], "range() expects number(s)", l, c)?,
+                    1.0,
+                ),
+                2 => (
+                    expect_number(&args[0], "range() expects number(s)", l, c)?,
+                    expect_number(&args[1], "range() expects number(s)", l, c)?,
+                    1.0,
+                ),
+                3 => (
+                    expect_number(&args[0], "range() expects number(s)", l, c)?,
+                    expect_number(&args[1], "range() expects number(s)", l, c)?,
+                    expect_number(&args[2], "range() expects number(s)", l, c)?,
+                ),
+                _ => return Err(RuntimeError::new("range() expects 1 to 3 arguments", l, c)),
             };
-            if n < 0.0 || n.fract() != 0.0 {
+            if step == 0.0 || !step.is_finite() || !start.is_finite() || !end.is_finite() {
                 return Err(RuntimeError::new(
-                    "range() expects a non-negative integer",
+                    "range() expects finite numbers and non-zero step",
                     l,
                     c,
                 ));
             }
             let mut out = Vec::new();
-            let mut i = 0.0;
-            while i < n {
-                out.push(Value::Number(i));
-                i += 1.0;
+            let mut i = start;
+            if step > 0.0 {
+                while i < end {
+                    out.push(Value::Number(i));
+                    i += step;
+                }
+            } else {
+                while i > end {
+                    out.push(Value::Number(i));
+                    i += step;
+                }
             }
             Ok(Value::List(Rc::new(RefCell::new(out))))
         });
@@ -318,6 +345,16 @@ impl Interpreter {
         interp.define_native("trim", Some(1), |_i, args, l, c| match &args[0] {
             Value::String(s) => Ok(Value::String(s.trim().to_string())),
             _ => Err(RuntimeError::new("trim() expects a string", l, c)),
+        });
+        interp.define_native("starts_with", Some(2), |_i, args, l, c| {
+            let s = expect_string(&args[0], "starts_with() expects strings", l, c)?;
+            let p = expect_string(&args[1], "starts_with() expects strings", l, c)?;
+            Ok(Value::Bool(s.starts_with(&p)))
+        });
+        interp.define_native("ends_with", Some(2), |_i, args, l, c| {
+            let s = expect_string(&args[0], "ends_with() expects strings", l, c)?;
+            let p = expect_string(&args[1], "ends_with() expects strings", l, c)?;
+            Ok(Value::Bool(s.ends_with(&p)))
         });
 
         interp.define_native("upper", Some(1), |_i, args, l, c| match &args[0] {
@@ -363,6 +400,22 @@ impl Interpreter {
                 ));
             }
             Ok(Value::Number(n.sqrt()))
+        });
+        interp.define_native("round", Some(1), |_i, args, l, c| {
+            let n = expect_number(&args[0], "round() expects a number", l, c)?;
+            Ok(Value::Number(n.round()))
+        });
+        interp.define_native("pow", Some(2), |_i, args, l, c| {
+            let a = expect_number(&args[0], "pow() expects numbers", l, c)?;
+            let b = expect_number(&args[1], "pow() expects numbers", l, c)?;
+            Ok(Value::Number(a.powf(b)))
+        });
+        interp.define_native("clamp", Some(3), |_i, args, l, c| {
+            let v = expect_number(&args[0], "clamp() expects numbers", l, c)?;
+            let lo = expect_number(&args[1], "clamp() expects numbers", l, c)?;
+            let hi = expect_number(&args[2], "clamp() expects numbers", l, c)?;
+            let (lo, hi) = if lo <= hi { (lo, hi) } else { (hi, lo) };
+            Ok(Value::Number(v.max(lo).min(hi)))
         });
         interp.define_native("random", Some(2), |_i, args, l, c| {
             let a = expect_number(&args[0], "random() expects numbers", l, c)?;
@@ -419,7 +472,27 @@ impl Interpreter {
                 )),
             }
         });
-
+        interp.define_native("reverse", Some(1), |_i, args, l, c| match &args[0] {
+            Value::List(items) => {
+                let mut v = items.borrow().clone();
+                v.reverse();
+                Ok(Value::List(Rc::new(RefCell::new(v))))
+            }
+            Value::String(s) => Ok(Value::String(s.chars().rev().collect())),
+            _ => Err(RuntimeError::new(
+                "reverse() expects a list or string",
+                l,
+                c,
+            )),
+        });
+        interp.define_native("sum", Some(1), |_i, args, l, c| {
+            let items = expect_list(&args[0], "sum() expects a list", l, c)?;
+            let mut total = 0.0;
+            for (i, v) in items.borrow().iter().enumerate() {
+                total += expect_number(v, &format!("sum() item {} is not a number", i), l, c)?;
+            }
+            Ok(Value::Number(total))
+        });
         // util
         interp.define_native("type", Some(1), |_i, args, _l, _c| {
             let t = match &args[0] {
@@ -536,6 +609,40 @@ impl Interpreter {
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default();
             Ok(Value::Number(now.as_millis() as f64))
+        });
+        interp.define_native("args", Some(0), |i, _a, _l, _c| {
+            let list = i.script_args.iter().cloned().map(Value::String).collect();
+            Ok(Value::List(Rc::new(RefCell::new(list))))
+        });
+        interp.define_native("env", Some(1), |_i, args, l, c| {
+            let key = expect_string(&args[0], "env() expects a string key", l, c)?;
+            match std::env::var(&key) {
+                Ok(v) => Ok(Value::String(v)),
+                Err(_) => Ok(Value::Nil),
+            }
+        });
+        interp.define_native("exit", None, |_i, args, l, c| {
+            let code = match args.first() {
+                None => 0,
+                Some(v) => expect_number(v, "exit() expects numeric code", l, c)? as i32,
+            };
+            std::process::exit(code);
+        });
+        interp.define_native("assert", None, |_i, args, l, c| {
+            let cond = args.first().is_some_and(Value::truthy);
+            if cond {
+                return Ok(Value::Bool(true));
+            }
+            let msg = if args.len() > 1 {
+                args[1..]
+                    .iter()
+                    .map(Value::stringify)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            } else {
+                "assertion failed".to_string()
+            };
+            Err(RuntimeError::new(msg, l, c))
         });
         interp.define_native("delta_time", Some(0), |i, _a, _l, _c| {
             let mut last = i.last_tick.borrow_mut();

@@ -26,10 +26,10 @@ pub fn main() {
         ),
         "run" => {
             if args.len() < 3 {
-                eprintln!("{}", "Usage: wo run <file.wbl>".yellow());
+                eprintln!("{}", "Usage: wo run <file.wbl> [args...]".yellow());
                 process::exit(2);
             }
-            if let Err(code) = run_file(&args[2]) {
+            if let Err(code) = run_file(&args[2], &args[3..]) {
                 process::exit(code);
             }
         }
@@ -61,7 +61,7 @@ pub fn main() {
             }
         }
         path => {
-            if let Err(code) = run_file(path) {
+            if let Err(code) = run_file(path, &args[2..]) {
                 process::exit(code);
             }
         }
@@ -78,13 +78,13 @@ fn print_help() {
     println!();
     println!("Usage:");
     println!("  wo                      Start REPL");
-    println!("  wo run <file.wbl>       Run a Woblang script");
-    println!("  wo <file.wbl>           Run a Woblang script (shorthand)");
-    println!("  wo check <file.wbl>     Parse/check a file without running it");
-    println!("  wo ast <file.wbl>       Print AST for a file");
-    println!("  wo tokens <file.wbl>    Print tokens for a file");
-    println!("  wo version              Show version");
-    println!("  wo help                 Show this help");
+    println!("  wo run <file.wbl> [args]  Run a Woblang script");
+    println!("  wo <file.wbl> [args]      Run a Woblang script (shorthand)");
+    println!("  wo check <file.wbl>       Parse/check a file without running it");
+    println!("  wo ast <file.wbl>         Print AST for a file");
+    println!("  wo tokens <file.wbl>      Print tokens for a file");
+    println!("  wo version                Show version");
+    println!("  wo help                   Show this help");
     println!();
     println!("Note: 'woblang' is the same command as 'wo'.");
 }
@@ -93,7 +93,7 @@ fn print_error(msg: impl std::fmt::Display) {
     eprintln!("{} {}", "error:".red().bold(), msg);
 }
 
-fn run_file(path: &str) -> Result<(), i32> {
+fn run_file(path: &str, script_args: &[String]) -> Result<(), i32> {
     let source = fs::read_to_string(path).map_err(|e| {
         print_error(format!("Failed to read {}: {}", path, e));
         1
@@ -110,7 +110,7 @@ fn run_file(path: &str) -> Result<(), i32> {
         1
     })?;
 
-    let mut interp = Interpreter::new();
+    let mut interp = Interpreter::with_script_args(script_args.to_vec());
     interp.interpret(&program).map_err(|e| {
         print_error(format!("{}: {}", path, e));
         1

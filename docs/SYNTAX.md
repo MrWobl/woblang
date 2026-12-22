@@ -322,16 +322,24 @@ become Woblang numbers. Functions/modules cannot be serialized.
 | `delta_time()` | seconds since the previous `delta_time()` call (`0` on first call) |
 | `sleep(ms)` | pause for `ms` milliseconds |
 | `len(x)` | length of a string, list or dict |
-| `range(n)` | list `[0, 1, ..., n-1]` |
+| `range(end)` / `range(start, end)` / `range(start, end, step)` | list of numbers (negative `step` counts down) |
 | `sort(list)` | new sorted copy of a list |
+| `reverse(list)` / `reverse(str)` | reversed copy of a list or string |
+| `sum(list)` | sum of numbers in a list |
 | `trim(str)` | new string with leading/trailing whitespace removed |
 | `upper(str)` / `lower(str)` | case-converted copy of a string |
+| `starts_with(str, prefix)` / `ends_with(str, suffix)` | prefix / suffix check |
 | `random(min, max)` | inclusive random number between `min` and `max` |
 | `abs(n)`, `min(a,b)`, `max(a,b)`, `floor(n)`, `ceil(n)`, `sqrt(n)` | math helpers |
+| `round(n)`, `pow(a,b)`, `clamp(v,lo,hi)` | round, power, clamp to range |
 | `split(str, sep)` | list of parts; an empty `sep` splits into characters |
 | `join(list, sep)` | string built from list values separated by `sep` |
 | `replace(str, from, to)` | string with all `from` occurrences replaced |
 | `contains(str, sub)` / `contains(list, value)` | membership test |
+| `args()` | script arguments from the command line (list of strings) |
+| `env(name)` | environment variable value or `nil` |
+| `exit(code?)` | terminate the process with an exit code |
+| `assert(cond, message?)` | raise a runtime error if `cond` is falsy |
 | `type(value)` | `"number"`, `"string"`, `"bool"`, `"nil"`, `"list"`, `"dict"`, `"module"` or `"function"` |
 | `keys(dict)` / `values(dict)` | list of dict keys / values |
 | `read_file(path)` / `write_file(path, content)` | read/write UTF-8 text files |

@@ -418,3 +418,40 @@ fn ai_test_example_runs() {
     assert_ok(&out);
     assert_eq!(stdout(&out), "=== ai ===\ntrue\n");
 }
+
+#[test]
+fn v06_builtins_example_runs() {
+    let out = run_file("examples/v06_builtins.wbl");
+    assert_ok(&out);
+    assert_eq!(
+        stdout(&out),
+        "[0, 1, 2]\n[2, 3, 4, 5]\n[6, 4, 2]\n4\n256\n10\ntrue\ntrue\ncba\n10\n[3, 2, 1]\n0\nnil\ntrue\n"
+    );
+}
+
+#[test]
+fn args_and_env_work() {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("woblang_args_{}.wbl", nanos));
+    fs::write(&path, "say args()\nsay env(\"WOBLANG_TEST_VAR\")\n").expect("write temp script");
+    let out = run_args(&[path.to_str().unwrap(), "alpha", "beta"]);
+    let _ = fs::remove_file(&path);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "[alpha, beta]\nnil\n");
+}
+
+#[test]
+fn assert_failure_reports_error() {
+    let out = run_source("assert(1 == 2, \"boom\")\n");
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("boom"), "stderr: {}", stderr(&out));
+}
+
+#[test]
+fn exit_native_sets_code() {
+    let out = run_source("exit(7)\n");
+    assert_eq!(out.status.code(), Some(7));
+}

@@ -116,7 +116,7 @@ say now() - start
 - доступ к полям словаря `.key` и `["key"]`
 - `use http` как заглушка; `json.stringify` / `json.parse` и `use json >> parse` работают
 - мягкие ошибки: `expr?` возвращает `nil` при runtime-ошибке; `name ?= expr` задаёт значение по умолчанию, если переменной нет или она `nil`
-- game-ready builtins: `random`, `read_file` / `write_file`, `sleep`, `abs` / `min` / `max` / `floor` / `ceil` / `sqrt`, `split` / `join` / `replace` / `contains`, `type` / `keys` / `values`, `map` / `filter` / `reduce`, `delta_time` / `now`
+- встроенные функции: `random`, `read_file` / `write_file`, `sleep`, `abs` / `min` / `max` / `floor` / `ceil` / `sqrt` / `round` / `pow` / `clamp`, `split` / `join` / `replace` / `contains` / `starts_with` / `ends_with` / `reverse` / `sum`, `type` / `keys` / `values`, `map` / `filter` / `reduce`, `args` / `env` / `exit` / `assert`, `delta_time` / `now`
 - цветной CLI-вывод (ошибки, токены, `--check`, `--version`)
 
 Python-прототип сохранён в `bootstrap/python/` как референс для переноса логики.
