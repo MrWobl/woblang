@@ -2,7 +2,7 @@
   "name": "woblang-language",
   "displayName": "Woblang Language",
   "description": "Syntax highlighting for Woblang (.wbl) files",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "MrWobl",
   "repository": {
     "type": "git",

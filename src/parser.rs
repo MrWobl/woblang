@@ -710,7 +710,8 @@ impl Parser {
                     && !self.check(TokenKindDiscriminant::Newline)
                     && !self.check(TokenKindDiscriminant::RBrace)
                 {
-                    prompt = Some(Box::new(self.expression()?));
+                    // Parse only a unary/postfix prompt so casts/pipes apply to the read result.
+                    prompt = Some(Box::new(self.unary()?));
                 }
                 Ok(Expr::Read {
                     prompt,

@@ -259,7 +259,7 @@ bash install_vscode.sh         # Linux/macOS
 (`Ctrl+Shift+P` → `Developer: Reload Window`). Проверить: `code --list-extensions`.
 
 Ручной вариант: `npx --yes @vscode/vsce package` и
-`code --install-extension woblang-language-1.0.0.vsix`.
+`code --install-extension woblang-language-1.0.1.vsix`.
 
 - Windows: `install_windows.ps1` / `uninstall_windows.ps1` (запускать от администратора).
   Положите `woblang.ico` рядом со скриптом, чтобы назначить иконку `.wbl`.

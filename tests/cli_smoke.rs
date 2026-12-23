@@ -496,3 +496,38 @@ fn v1_soft_error_semantics_unchanged() {
     assert_ok(&out);
     assert_eq!(stdout(&out), "nil\n");
 }
+
+#[test]
+fn read_prompt_with_cast_parses_value_not_prompt() {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("woblang_read_cast_{}.wbl", nanos));
+    fs::write(
+        &path,
+        "c = read(\"Назови градусы цельсия\") as num\nsay c + 1\n",
+    )
+    .expect("write temp script");
+    let bin = woblang_bin();
+    let mut child = std::process::Command::new(&bin)
+        .arg(path.to_str().unwrap())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn woblang");
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"25\n")
+            .expect("write stdin");
+    }
+    let out = child.wait_with_output().expect("wait woblang");
+    let _ = fs::remove_file(&path);
+    assert_ok(&out);
+    assert!(stdout(&out).contains("26"), "stdout: {}", stdout(&out));
+}
