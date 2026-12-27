@@ -302,4 +302,4 @@ python bootstrap/python/woblang.py examples/hello.wbl
 
 ## Лицензия
 
-TBD
+MIT
